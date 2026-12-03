@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Waldhacker\Oauth2Client\Controller\Frontend;
 
-use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Exception as DatabaseException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -17,7 +17,9 @@ use TYPO3\CMS\Core\Context\UserAspect;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use TYPO3\CMS\Core\Site\Entity\Site;
 use TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication;
-use Waldhacker\Oauth2Client\Repository\FrontendUserRepository;
+use Waldhacker\Oauth2Client\Identity\IdentityAlreadyLinkedException;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -35,7 +37,7 @@ class RegistrationController implements LoggerAwareInterface
     public function __construct(
         private readonly Oauth2Service $oauth2Service,
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
-        private readonly FrontendUserRepository $frontendUserRepository,
+        private readonly IdentityService $identityService,
         private readonly SessionManager $sessionManager,
         private readonly SiteService $siteService,
         private readonly ResponseFactoryInterface $responseFactory,
@@ -104,9 +106,9 @@ class RegistrationController implements LoggerAwareInterface
             SessionManager::SESSION_NAME_ORIGINAL_REQUEST,
             $request
         );
-        $warningRedirectUri = empty($originalRequestData)
-            ? $this->siteService->getBaseUri()
-            : $originalRequestData['uri'];
+        $warningRedirectUri = is_array($originalRequestData) && is_string($originalRequestData['uri'] ?? null)
+            ? $originalRequestData['uri']
+            : $this->siteService->getBaseUri();
         if (empty($code) || empty($state)) {
             return $this->redirectWithWarning($warningRedirectUri, $request);
         }
@@ -135,9 +137,21 @@ class RegistrationController implements LoggerAwareInterface
         $userId = (int)$this->context->getPropertyFromAspect('frontend.user', 'id');
 
         if ($remoteUser instanceof ResourceOwnerInterface) {
+            $remoteId = (string)$remoteUser->getId();
             try {
-                $this->frontendUserRepository->persistIdentityForUser($providerId, (string)$remoteUser->getId(), $userId);
-            } catch (Exception | AspectNotFoundException) {
+                $this->identityService->link(UserScope::Frontend, $providerId, $remoteId, $userId);
+            } catch (IdentityAlreadyLinkedException) {
+                $this->logger?->warning('OAuth2 provider not linked: the remote user is linked to another frontend user in the storage folder', [
+                    'provider' => $providerId,
+                    'remoteId' => $remoteId,
+                    'userUid' => $userId,
+                ]);
+                return $this->redirectWithWarning($warningRedirectUri, $request);
+            } catch (DatabaseException $exception) {
+                $this->logger?->error('OAuth2 provider not linked: ' . $exception->getMessage(), [
+                    'provider' => $providerId,
+                    'userUid' => $userId,
+                ]);
                 return $this->redirectWithWarning($warningRedirectUri, $request);
             }
         } else {

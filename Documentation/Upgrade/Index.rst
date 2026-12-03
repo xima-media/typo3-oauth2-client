@@ -43,4 +43,19 @@ The TER package now bundles ``league/oauth2-client``. Remove copies of the
 library that you loaded yourself for this extension, unless other extensions
 need them.
 
+Identities and failed logins
+============================
+
+Behaviour changes:
+
+*  An identity linked several times to the same user no longer blocks the
+   login of that user.
+*  Linking a provider account that another user already uses (frontend: in
+   the same storage folder) is refused with the "linking failed" message
+   instead of creating an identity that blocks both logins.
+*  Failed logins write a warning with provider and remote user ID to the
+   TYPO3 log.
+*  Extensions that read or write the identity tables themselves should use the
+   :ref:`identity service <developer-identity-service>` instead.
+
 See the :ref:`changelog <changelog>` for all changes.

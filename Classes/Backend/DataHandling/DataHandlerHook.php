@@ -26,7 +26,6 @@ class DataHandlerHook implements DataHandlerCheckModifyAccessListHookInterface
      * Restrict data handler operations on tx_oauth2_beuser_provider_configuration
      * and tx_oauth2_feuser_provider_configuration records.
      *
-     * @see \Waldhacker\Oauth2Client\Repository\BackendUserRepository::persistIdentityForUser
      * @see \Waldhacker\Oauth2Client\Database\Query\Restriction\Oauth2BeUserProviderConfigurationRestriction
      *
      * @param string|int $id

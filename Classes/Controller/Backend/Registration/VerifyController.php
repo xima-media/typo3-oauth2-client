@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Waldhacker\Oauth2Client\Controller\Backend\Registration;
 
-use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Exception as DatabaseException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Context\Context;
@@ -21,7 +22,9 @@ use TYPO3\CMS\Core\Messaging\FlashMessageService;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
-use Waldhacker\Oauth2Client\Repository\BackendUserRepository;
+use Waldhacker\Oauth2Client\Identity\IdentityAlreadyLinkedException;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -30,12 +33,13 @@ readonly class VerifyController
 {
     public function __construct(
         private Oauth2Service $oauth2Service,
-        private BackendUserRepository $backendUserRepository,
+        private IdentityService $identityService,
         private SessionManager $sessionManager,
         private UriBuilder $uriBuilder,
         private ResponseFactoryInterface $responseFactory,
         private Oauth2ProviderManager $oauth2ProviderManager,
-        private Context $context
+        private Context $context,
+        private LoggerInterface $logger,
     ) {}
 
     /**
@@ -95,9 +99,21 @@ readonly class VerifyController
         $userid = (int)$backendUser->get('id');
 
         if ($remoteUser instanceof ResourceOwnerInterface) {
+            $remoteId = (string)$remoteUser->getId();
             try {
-                $this->backendUserRepository->persistIdentityForUser($providerId, (string)$remoteUser->getId(), $userid);
-            } catch (Exception) {
+                $this->identityService->link(UserScope::Backend, $providerId, $remoteId, $userid);
+            } catch (IdentityAlreadyLinkedException) {
+                $this->logger->warning('OAuth2 provider not linked: the remote user is linked to another backend user', [
+                    'provider' => $providerId,
+                    'remoteId' => $remoteId,
+                    'userUid' => $userid,
+                ]);
+                return $this->redirectWithWarning($request);
+            } catch (DatabaseException $exception) {
+                $this->logger->error('OAuth2 provider not linked: ' . $exception->getMessage(), [
+                    'provider' => $providerId,
+                    'userUid' => $userid,
+                ]);
                 return $this->redirectWithWarning($request);
             }
         } else {

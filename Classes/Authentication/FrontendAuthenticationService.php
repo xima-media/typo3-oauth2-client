@@ -17,7 +17,8 @@ use TYPO3\CMS\Core\Site\Entity\Site;
 use Waldhacker\Oauth2Client\Events\FrontendUserLookupEvent;
 use Waldhacker\Oauth2Client\Exception\MissingConfigurationException;
 use Waldhacker\Oauth2Client\Frontend\RequestStates;
-use Waldhacker\Oauth2Client\Repository\FrontendUserRepository;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -32,7 +33,7 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
-        private readonly FrontendUserRepository $frontendUserRepository,
+        private readonly IdentityService $identityService,
         private readonly SiteService $siteService,
         private readonly RequestStates $requestStates,
         private readonly ResponseFactoryInterface $responseFactory,
@@ -125,12 +126,12 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
      */
     private function verify(string $providerId, string $code, string $state, ServerRequestInterface $request): ?array
     {
-        if (
-            empty($providerId)
-            || empty($code)
-            || empty($state)
-            || !$this->oauth2ProviderManager->hasFrontendProvider($providerId)
-        ) {
+        if (empty($providerId) || !$this->oauth2ProviderManager->hasFrontendProvider($providerId)) {
+            $this->logLoginFailure('the provider is not configured for the frontend', $providerId);
+            return null;
+        }
+        if (empty($code) || empty($state)) {
+            $this->logLoginFailure('the callback has no code or state', $providerId);
             return null;
         }
 
@@ -141,6 +142,7 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             $request
         );
         if ($provider === null) {
+            $this->logLoginFailure('the state does not match the session', $providerId);
             return null;
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
@@ -148,18 +150,22 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             $code
         );
         if ($accessToken === null) {
+            $this->logLoginFailure('the access token request failed', $providerId);
             return null;
         }
         $this->remoteUser = $this->oauth2Service->getResourceOwner($provider, $accessToken);
 
         if ($this->remoteUser === null) {
+            $this->logLoginFailure('the resource owner request failed', $providerId);
             return null;
         }
+        $remoteId = (string)$this->remoteUser->getId();
 
         /** @var Site|null $site */
         $site = $this->siteService->getSite();
         $language = $this->siteService->getLanguage();
         if ($site === null || $language === null) {
+            $this->logLoginFailure('the request has no site or language', $providerId, $remoteId);
             return null;
         }
         $siteConfiguration = $site->getConfiguration();
@@ -176,11 +182,7 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             );
         }
 
-        $typo3User = $this->frontendUserRepository->getUserByIdentity(
-            $providerId,
-            (string)$this->remoteUser->getId(),
-            (int)$storagePid
-        );
+        $typo3User = $this->identityService->findUser(UserScope::Frontend, $providerId, $remoteId, (int)$storagePid);
 
         /** @var FrontendUserLookupEvent $userLookupEvent */
         $userLookupEvent = $this->eventDispatcher->dispatch(
@@ -197,10 +199,19 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
         $typo3User = $userLookupEvent->getTypo3User();
 
         if ($typo3User === null) {
+            $this->logLoginFailure('no enabled frontend user in the storage folder is linked to the remote user', $providerId, $remoteId);
             unset($this->remoteUser);
         }
 
         return $typo3User;
+    }
+
+    private function logLoginFailure(string $reason, string $providerId, ?string $remoteId = null): void
+    {
+        $this->logger?->warning('OAuth2 frontend login failed: ' . $reason, [
+            'provider' => $providerId,
+            'remoteId' => $remoteId,
+        ]);
     }
 
     private function buildCallbackUri(string $providerId, ServerRequestInterface $request): string

@@ -7,6 +7,8 @@
 ,5,2,"disabled",1,0,1
 ,6,2,"folder-a",0,0,1
 ,7,3,"folder-b",0,0,1
+,8,2,"deleted",0,1,1
+,9,2,"unlinked",0,0,0
 "tx_oauth2_feuser_provider_configuration"
 ,"uid","pid","parentid","provider","identifier"
 ,1,0,1,"mock","linked"
@@ -16,3 +18,4 @@
 ,5,0,5,"mock","disabled"
 ,6,0,6,"mock","one-per-folder"
 ,7,0,7,"mock","one-per-folder"
+,8,0,8,"mock","deleted"
