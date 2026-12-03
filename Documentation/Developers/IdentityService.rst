@@ -77,6 +77,7 @@ it:
    namespace MyVendor\SitePackage\EventListener;
 
    use TYPO3\CMS\Core\Attribute\AsEventListener;
+   use TYPO3\CMS\Core\Site\Entity\Site;
    use Waldhacker\Oauth2Client\Events\FrontendUserLookupEvent;
    use Waldhacker\Oauth2Client\Identity\IdentityService;
    use Waldhacker\Oauth2Client\Identity\UserScope;
@@ -94,8 +95,12 @@ it:
            $provider = $event->getProviderId();
            $remoteId = (string)$event->getRemoteUser()->getId();
            // Same storage folder as the login: the language setting wins over the site setting
-           $storagePid = (int)($event->getLanguage()->toArray()['oauth2_storage_pid'] ?? 0)
-               ?: (int)($event->getSite()->getConfiguration()['oauth2_storage_pid'] ?? 0);
+           $site = $event->getSite();
+           $storagePid = (int)($event->getLanguage()?->toArray()['oauth2_storage_pid'] ?? 0)
+               ?: ($site instanceof Site ? (int)($site->getConfiguration()['oauth2_storage_pid'] ?? 0) : 0);
+           if ($storagePid === 0) {
+               return;
+           }
 
            // A disabled or expired user holds this identity: do not create a second one
            if ($this->identityService->isLinked(UserScope::Frontend, $provider, $remoteId, $storagePid)) {
@@ -104,9 +109,10 @@ it:
 
            $userUid = $this->createUser($event, $storagePid);
            $this->identityService->link(UserScope::Frontend, $provider, $remoteId, $userUid);
-           $event->setTypo3User(
-               $this->identityService->findUser(UserScope::Frontend, $provider, $remoteId, $storagePid)
-           );
+           $user = $this->identityService->findUser(UserScope::Frontend, $provider, $remoteId, $storagePid);
+           if ($user !== null) {
+               $event->setTypo3User($user);
+           }
        }
 
        private function createUser(FrontendUserLookupEvent $event, int $storagePid): int
