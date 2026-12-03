@@ -1,6 +1,21 @@
 # Changelog
 
 
+## 5.1.0 (unreleased)
+
+### Features
+
+* Add the `IdentityService` API to find, link and unlink identities of backend and frontend users; the logins and the linking flows use it [Maik Schneider]
+
+* Log a warning with provider and remote user ID for every failed login [Maik Schneider]
+
+### Bugfixes
+
+* Log in users whose identity is linked several times to the same account instead of rejecting them as ambiguous [Maik Schneider]
+
+* Refuse to link a provider account that another user already uses, which used to block the login of both users [Maik Schneider]
+
+
 ## 5.0.0 (unreleased)
 
 ### Breaking

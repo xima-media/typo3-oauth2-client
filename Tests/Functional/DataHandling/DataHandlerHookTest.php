@@ -14,7 +14,8 @@ use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use Waldhacker\Oauth2Client\Database\Query\Restriction\Oauth2BeUserProviderConfigurationRestriction;
 use Waldhacker\Oauth2Client\Database\Query\Restriction\Oauth2FeUserProviderConfigurationRestriction;
-use Waldhacker\Oauth2Client\Repository\BackendUserRepository;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Tests\Functional\AbstractFunctionalTestCase;
 
@@ -99,11 +100,11 @@ final class DataHandlerHookTest extends AbstractFunctionalTestCase
         self::assertSame(0, (int)$planted[0]['parentid']);
 
         // The orphaned copy neither logs the editor in nor blocks the colleague's login
-        $repository = new BackendUserRepository(
-            GeneralUtility::makeInstance(DataHandler::class),
-            GeneralUtility::makeInstance(ConnectionPool::class)
+        $identityService = $this->get(IdentityService::class);
+        self::assertSame(
+            self::COLLEAGUE,
+            (int)($identityService->findUser(UserScope::Backend, 'mock-be', 'colleague-identity')['uid'] ?? 0)
         );
-        self::assertSame(self::COLLEAGUE, (int)($repository->getUserByIdentity('mock-be', 'colleague-identity')['uid'] ?? 0));
     }
 
     public static function existingBackendIdentityDataProvider(): \Generator

@@ -17,7 +17,8 @@ use TYPO3\CMS\Core\Http\ServerRequestFactory;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
 use Waldhacker\Oauth2Client\Events\BackendUserLookupEvent;
-use Waldhacker\Oauth2Client\Repository\BackendUserRepository;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -31,7 +32,7 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
-        private readonly BackendUserRepository $backendUserRepository,
+        private readonly IdentityService $identityService,
         private readonly UriBuilder $uriBuilder,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
@@ -73,6 +74,9 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         }
         if ($this->action === 'verify') {
             return $this->verify($providerIdFromGet, $code, $state, $request);
+        }
+        if ($this->action === 'invalid' && $providerIdFromGet !== '') {
+            $this->logLoginFailure('the callback has no code or state', $providerIdFromGet);
         }
 
         $this->sessionManager->removeSessionData($request);
@@ -137,6 +141,7 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             || empty($state)
             || !$this->oauth2ProviderManager->hasBackendProvider($providerId)
         ) {
+            $this->logLoginFailure('the provider is not configured for the backend', $providerId);
             $this->sessionManager->removeSessionData($request);
             return null;
         }
@@ -148,6 +153,7 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             $request
         );
         if ($provider === null) {
+            $this->logLoginFailure('the state does not match the session', $providerId);
             return null;
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
@@ -155,15 +161,18 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             $code
         );
         if ($accessToken === null) {
+            $this->logLoginFailure('the access token request failed', $providerId);
             return null;
         }
         $this->remoteUser = $this->oauth2Service->getResourceOwner($provider, $accessToken);
 
         if ($this->remoteUser === null) {
+            $this->logLoginFailure('the resource owner request failed', $providerId);
             return null;
         }
 
-        $typo3User = $this->backendUserRepository->getUserByIdentity($providerId, (string)$this->remoteUser->getId());
+        $remoteId = (string)$this->remoteUser->getId();
+        $typo3User = $this->identityService->findUser(UserScope::Backend, $providerId, $remoteId);
 
         /** @var BackendUserLookupEvent $userLookupEvent */
         $userLookupEvent = $this->eventDispatcher->dispatch(new BackendUserLookupEvent(
@@ -177,10 +186,19 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         $typo3User = $userLookupEvent->getTypo3User();
 
         if ($typo3User === null) {
+            $this->logLoginFailure('no enabled backend user is linked to the remote user', $providerId, $remoteId);
             unset($this->remoteUser);
         }
 
         return $typo3User;
+    }
+
+    private function logLoginFailure(string $reason, string $providerId, ?string $remoteId = null): void
+    {
+        $this->logger?->warning('OAuth2 backend login failed: ' . $reason, [
+            'provider' => $providerId,
+            'remoteId' => $remoteId,
+        ]);
     }
 
     /**

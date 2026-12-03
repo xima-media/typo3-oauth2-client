@@ -45,5 +45,8 @@ services:
       - name: event.listener
         identifier: 'oauth2_client_req_token'
 
+  Waldhacker\Oauth2Client\Identity\IdentityService:
+    public: true
+
   Waldhacker\Oauth2Client\Service\Oauth2ProviderManager:
     public: true

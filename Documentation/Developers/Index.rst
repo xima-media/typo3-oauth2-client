@@ -10,6 +10,11 @@ Developer information
    :local:
    :depth: 1
 
+.. toctree::
+   :hidden:
+
+   IdentityService
+
 .. _developer-events:
 
 PSR-14 events
@@ -54,6 +59,9 @@ for example to create users on the fly. Return the full user row; with
 The add-on `xima/xima-oauth2-extended
 <https://github.com/xima-media/xima-oauth2-extended>`__ implements user
 creation, updates and group mapping with these events.
+
+To find, link or unlink identities in a listener, use the
+:ref:`identity service <developer-identity-service>`.
 
 Other extension points: :confval:`implementationClassName
 <provider-implementationclassname>` (own provider classes),
