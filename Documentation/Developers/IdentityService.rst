@@ -93,7 +93,9 @@ it:
            }
            $provider = $event->getProviderId();
            $remoteId = (string)$event->getRemoteUser()->getId();
-           $storagePid = (int)$event->getSite()->getConfiguration()['oauth2_storage_pid'];
+           // Same storage folder as the login: the language setting wins over the site setting
+           $storagePid = (int)($event->getLanguage()->toArray()['oauth2_storage_pid'] ?? 0)
+               ?: (int)($event->getSite()->getConfiguration()['oauth2_storage_pid'] ?? 0);
 
            // A disabled or expired user holds this identity: do not create a second one
            if ($this->identityService->isLinked(UserScope::Frontend, $provider, $remoteId, $storagePid)) {
@@ -119,6 +121,7 @@ Logging
 
 A failed login writes one warning with the provider ID, the reason and, once
 known, the remote user ID, for example ``OAuth2 backend login failed: the state
-does not match the session``. Tokens and claims are never logged. TYPO3 writes
+does not match the session``. An identity held by several users adds a
+warning with their user IDs. Tokens and claims are never logged. TYPO3 writes
 warnings to :file:`var/log/` by default; to route them elsewhere, configure
 ``$GLOBALS['TYPO3_CONF_VARS']['LOG']['Waldhacker']['Oauth2Client']['writerConfiguration']``.

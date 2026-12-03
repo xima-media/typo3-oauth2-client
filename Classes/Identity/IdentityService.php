@@ -43,7 +43,7 @@ final readonly class IdentityService
 
         $users = array_column($this->findUsersHoldingIdentity($scope, $provider, $identifier, $storagePid, true), null, 'uid');
         if (count($users) > 1) {
-            $this->logger->warning('OAuth2 identity is linked to more than one user, nobody is logged in', [
+            $this->logger->warning('OAuth2 identity is linked to more than one user', [
                 'provider' => $provider,
                 'remoteId' => $identifier,
                 'scope' => $scope->value,
@@ -80,17 +80,17 @@ final readonly class IdentityService
     public function link(UserScope $scope, string $provider, string $identifier, int $userUid): void
     {
         $this->assertValidIdentity($provider, $identifier);
-        $user = $this->findUserByUid($scope, $userUid);
-        if ($user === null) {
-            throw new \InvalidArgumentException(
-                sprintf('There is no %s user with uid %d', $scope->value, $userUid),
-                1796300001
-            );
-        }
 
-        $storagePid = $scope === UserScope::Frontend ? self::toInt($user['pid']) : null;
         $connection = $this->connectionPool->getConnectionForTable($this->identityTable($scope));
-        $connection->transactional(function () use ($connection, $scope, $provider, $identifier, $userUid, $storagePid): void {
+        $connection->transactional(function () use ($connection, $scope, $provider, $identifier, $userUid): void {
+            $user = $this->findUserByUid($scope, $userUid);
+            if ($user === null) {
+                throw new \InvalidArgumentException(
+                    sprintf('There is no %s user with uid %d', $scope->value, $userUid),
+                    1796300001
+                );
+            }
+            $storagePid = $scope === UserScope::Frontend ? self::toInt($user['pid']) : null;
             $holderUids = array_map(
                 self::toInt(...),
                 array_column($this->findUsersHoldingIdentity($scope, $provider, $identifier, $storagePid, false), 'uid')
@@ -188,7 +188,8 @@ final readonly class IdentityService
             ->where(
                 $qb->expr()->eq('i.provider', $qb->createNamedParameter($provider)),
                 $qb->expr()->eq('i.identifier', $qb->createNamedParameter($identifier))
-            );
+            )
+            ->orderBy('u.uid');
         if ($storagePid !== null) {
             $qb->andWhere($qb->expr()->eq('u.pid', $qb->createNamedParameter($storagePid, ParameterType::INTEGER)));
         }

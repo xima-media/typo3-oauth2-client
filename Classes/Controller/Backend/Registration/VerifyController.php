@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waldhacker\Oauth2Client\Controller\Backend\Registration;
 
+use Doctrine\DBAL\Exception as DatabaseException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -105,6 +106,12 @@ readonly class VerifyController
                 $this->logger->warning('OAuth2 provider not linked: the remote user is linked to another backend user', [
                     'provider' => $providerId,
                     'remoteId' => $remoteId,
+                    'userUid' => $userid,
+                ]);
+                return $this->redirectWithWarning($request);
+            } catch (DatabaseException $exception) {
+                $this->logger->error('OAuth2 provider not linked: ' . $exception->getMessage(), [
+                    'provider' => $providerId,
                     'userUid' => $userid,
                 ]);
                 return $this->redirectWithWarning($request);
