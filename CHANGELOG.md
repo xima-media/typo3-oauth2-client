@@ -44,6 +44,8 @@
 
 * Bundle `league/oauth2-client` in the TER package with `eliashaeussler/typo3-vendor-bundler`; CI checks that the bundle matches `composer.json` [Maik Schneider]
 
+* Ship the GPL-2.0 text that matches the declared `GPL-2.0-or-later` licence; credits go to XIMA Media GmbH & contributors [Maik Schneider]
+
 
 ## 4.0.0 (2025-02-12)
 

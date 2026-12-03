@@ -84,7 +84,11 @@ Backend: http://oauth2-client.ddev.site/typo3/ (`admin` / `Passw0rd!`). Details 
 
 ## Credits
 
-Originally developed by Oliver Eglseder and waldhacker.
+Developed and maintained by [XIMA Media GmbH](https://www.xima.de) & contributors. Originally developed by waldhacker and co-stack.
+
+## License
+
+[GPL-2.0-or-later](LICENSE)
 
 ## Issues & Contributions
 
