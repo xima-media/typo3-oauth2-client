@@ -18,6 +18,6 @@
     <project title="TYPO3 OAuth2 Login Client (backend and frontend)"
              release="5.0.0"
              version="5.0"
-             copyright="by waldhacker UG (haftungsbeschränkt) &amp; Contributors"
+             copyright="by XIMA Media GmbH &amp; Contributors"
     />
 </guides>
