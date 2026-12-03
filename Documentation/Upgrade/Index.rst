@@ -43,10 +43,10 @@ The TER package now bundles ``league/oauth2-client``. Remove copies of the
 library that you loaded yourself for this extension, unless other extensions
 need them.
 
-Upgrading to 5.1
-================
+Identities and failed logins
+============================
 
-No configuration or database change. Behaviour changes:
+Behaviour changes:
 
 *  An identity linked several times to the same user no longer blocks the
    login of that user.
