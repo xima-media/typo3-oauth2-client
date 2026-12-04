@@ -13,6 +13,8 @@
 
 * Send fixed redirect URIs without query string, the same for every provider: `/typo3/login`, `/typo3/oauth2/callback/handle` and `<language base>/<callback slug>` for frontend login and linking. Register them at every provider before updating, see "Redirect URIs" in the upgrade guide [Maik Schneider]
 
+* Keep the core request token check for password logins (security fix, also in 4.0.7). Only OAuth2 login callbacks that match the pending authorization of the session and frontend OAuth2 login starts without credentials skip it. Custom password login forms must send the core `__RequestToken`, as the core login forms do [Maik Schneider]
+
 ### Features
 
 * Add the `IdentityService` API to find, link and unlink identities of backend and frontend users; the logins and the linking flows use it [Maik Schneider]
