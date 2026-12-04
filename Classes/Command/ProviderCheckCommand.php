@@ -11,14 +11,17 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Core\Core\Environment;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
 use TYPO3\CMS\Core\Http\NormalizedParams;
 use TYPO3\CMS\Core\Http\ServerRequest;
 use TYPO3\CMS\Core\Http\Uri;
 use TYPO3\CMS\Core\Site\SiteFinder;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
 use Waldhacker\Oauth2Client\Domain\Model\ProviderConfiguration;
 use Waldhacker\Oauth2Client\Exception\DiscoveryException;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\OidcDiscovery;
@@ -70,18 +73,33 @@ class ProviderCheckCommand extends Command
         $baseUrl = is_string($baseUrl) ? $baseUrl : null;
 
         $result = Command::SUCCESS;
+        $redirectUris = [];
         foreach ($providers as $provider) {
-            if (!$this->checkProvider($provider, $baseUrl, $io)) {
+            if (!$this->checkProvider($provider, $io)) {
                 $result = Command::FAILURE;
             }
+            foreach ($this->buildRedirectUris($provider, $baseUrl) as [$usedFor, $redirectUri]) {
+                $redirectUris[$usedFor] ??= [$usedFor, $redirectUri, []];
+                $redirectUris[$usedFor][2][] = $provider->getIdentifier();
+            }
         }
-        if ($baseUrl === null) {
+
+        $io->section('Redirect URIs');
+        if ($redirectUris === []) {
+            $io->text('No redirect URIs: no provider is enabled for the backend or any site.');
+        } else {
+            $io->table(['Used for', 'Redirect URI', 'Providers'], array_map(
+                static fn(array $row): array => [$row[0], $row[1], implode(', ', $row[2])],
+                array_values($redirectUris)
+            ));
+        }
+        if ($baseUrl === null && isset($redirectUris['Backend login'])) {
             $io->note('Backend redirect URIs are relative: add --base-url=https://<backend host> for absolute ones.');
         }
         return $result;
     }
 
-    private function checkProvider(ProviderConfiguration $provider, ?string $baseUrl, SymfonyStyle $io): bool
+    private function checkProvider(ProviderConfiguration $provider, SymfonyStyle $io): bool
     {
         $io->section(sprintf('%s (%s)', $provider->getIdentifier(), $provider->getLabel()));
         $options = $provider->getOptions();
@@ -113,9 +131,20 @@ class ProviderCheckCommand extends Command
             ['PKCE' => $this->formatOption($options, 'pkceMethod', 'off')],
         );
 
+        return $valid;
+    }
+
+    /**
+     * The redirect URIs do not depend on the provider: one per backend and one per site language.
+     *
+     * @return list<array{string, string}>
+     * @throws RouteNotFoundException
+     */
+    private function buildRedirectUris(ProviderConfiguration $provider, ?string $baseUrl): array
+    {
         $redirectUris = [];
         if ($provider->hasScope(Oauth2ProviderManager::SCOPE_BACKEND)) {
-            $redirectUris = $this->buildBackendRedirectUris($provider->getIdentifier(), $baseUrl);
+            $redirectUris = $this->buildBackendRedirectUris($baseUrl);
         }
         if ($provider->hasScope(Oauth2ProviderManager::SCOPE_FRONTEND)) {
             foreach ($this->siteFinder->getAllSites() as $site) {
@@ -127,19 +156,14 @@ class ProviderCheckCommand extends Command
                     if (!$this->oauth2ProviderManager->hasFrontendProvider($provider->getIdentifier(), $request)) {
                         continue;
                     }
-                    $context = sprintf(' (%s, %s)', $site->getIdentifier(), $language->getTitle());
-                    $redirectUris[] = ['Frontend login' . $context, $this->callbackUriBuilder->buildFrontendLoginUri($provider->getIdentifier(), $request)];
-                    $redirectUris[] = ['Frontend linking' . $context, $this->callbackUriBuilder->buildFrontendLinkingUri($provider->getIdentifier(), $request)];
+                    $redirectUris[] = [
+                        sprintf('Frontend login and linking (%s, %s)', $site->getIdentifier(), $language->getTitle()),
+                        $this->callbackUriBuilder->build(UserScope::Frontend, AuthorizationPurpose::Login, $request),
+                    ];
                 }
             }
         }
-        if ($redirectUris === []) {
-            $io->text('No redirect URIs: the provider is not enabled for the backend or any site.');
-        } else {
-            $io->table(['Used for', 'Redirect URI'], $redirectUris);
-        }
-
-        return $valid;
+        return $redirectUris;
     }
 
     /**
@@ -156,7 +180,7 @@ class ProviderCheckCommand extends Command
      *
      * @return list<array{string, string}>
      */
-    private function buildBackendRedirectUris(string $providerId, ?string $baseUrl): array
+    private function buildBackendRedirectUris(?string $baseUrl): array
     {
         $base = new Uri($baseUrl ?? 'http://localhost');
         $serverParams = [
@@ -175,8 +199,8 @@ class ProviderCheckCommand extends Command
             ));
         try {
             $uris = [
-                ['Backend login', $this->callbackUriBuilder->buildBackendLoginUri($providerId)],
-                ['Backend linking', $this->callbackUriBuilder->buildBackendLinkingUri($providerId)],
+                ['Backend login', $this->callbackUriBuilder->build(UserScope::Backend, AuthorizationPurpose::Login)],
+                ['Backend linking', $this->callbackUriBuilder->build(UserScope::Backend, AuthorizationPurpose::Link)],
             ];
         } finally {
             $GLOBALS['TYPO3_REQUEST'] = $previousRequest;
