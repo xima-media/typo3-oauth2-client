@@ -24,6 +24,7 @@ class SessionManager
     use JwtTrait;
 
     public const SESSION_NAME_STATE = 'oauth2-state';
+    public const SESSION_NAME_PKCE_CODE = 'oauth2-pkce-code';
     public const SESSION_NAME_ORIGINAL_REQUEST = 'oauth2-original-registration-request-data';
     private const REQUEST_TYPE_FE = 'FE';
     private const REQUEST_TYPE_BE = 'BE';

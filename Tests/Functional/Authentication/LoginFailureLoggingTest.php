@@ -11,17 +11,16 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
-use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Http\ServerRequest;
-use TYPO3\CMS\Core\Http\Uri;
 use TYPO3\CMS\Core\Site\Entity\Site;
 use Waldhacker\Oauth2Client\Authentication\BackendAuthenticationService;
 use Waldhacker\Oauth2Client\Authentication\FrontendAuthenticationService;
 use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
 use Waldhacker\Oauth2Client\Frontend\RequestStates;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -131,15 +130,12 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE)
             ->withQueryParams($queryParams);
 
-        $uriBuilder = self::createStub(UriBuilder::class);
-        $uriBuilder->method('buildUriFromRoute')->willReturn(new Uri('https://example.org/typo3/login'));
-
         $subject = new BackendAuthenticationService(
             $this->providerManager($failure),
             $this->oauth2Service($failure, $remoteId),
             self::createStub(SessionManager::class),
             new IdentityService($this->get(ConnectionPool::class), $this->identityLogger),
-            $uriBuilder,
+            self::createStub(CallbackUriBuilder::class),
             $this->get(ResponseFactoryInterface::class),
             $this->eventDispatcher()
         );
@@ -175,6 +171,7 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
             self::createStub(SessionManager::class),
             new IdentityService($this->get(ConnectionPool::class), $this->identityLogger),
             $siteService,
+            self::createStub(CallbackUriBuilder::class),
             new RequestStates(),
             $this->get(ResponseFactoryInterface::class),
             $this->eventDispatcher()

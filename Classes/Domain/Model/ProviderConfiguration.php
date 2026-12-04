@@ -16,7 +16,8 @@ class ProviderConfiguration
         private readonly string $implementationClassName,
         private readonly array $scopes,
         private readonly array $options,
-        private readonly array $collaborators
+        private readonly array $collaborators,
+        private readonly string $issuer = ''
     ) {
         if (
             !class_exists($this->implementationClassName)
@@ -73,5 +74,10 @@ class ProviderConfiguration
     public function getCollaborators(): array
     {
         return $this->collaborators;
+    }
+
+    public function getIssuer(): string
+    {
+        return $this->issuer;
     }
 }

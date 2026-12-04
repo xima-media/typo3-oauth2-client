@@ -20,6 +20,7 @@ use TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication;
 use Waldhacker\Oauth2Client\Identity\IdentityAlreadyLinkedException;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
+use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -40,6 +41,7 @@ class RegistrationController implements LoggerAwareInterface
         private readonly IdentityService $identityService,
         private readonly SessionManager $sessionManager,
         private readonly SiteService $siteService,
+        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly Context $context
     ) {}
@@ -87,6 +89,13 @@ class RegistrationController implements LoggerAwareInterface
             $this->buildCallbackUri($providerId, $request),
             $request
         );
+        if ($authorizationUrl === null) {
+            $this->sessionManager->removeSessionData($request);
+            return $this->sessionManager->appendRemoveOAuth2CookieToResponse(
+                $this->responseFactory->createResponse(503, 'OAuth2: Provider not available'),
+                $request
+            );
+        }
 
         $response = $this->responseFactory->createResponse(302)->withHeader('location', $authorizationUrl);
         return $this->sessionManager->appendOAuth2CookieToResponse($response, $request);
@@ -174,15 +183,7 @@ class RegistrationController implements LoggerAwareInterface
 
     private function buildCallbackUri(string $providerId, ServerRequestInterface $request): string
     {
-        return $this->siteService->buildCallbackUri(
-            [
-                'oauth2-provider' => $providerId,
-                'tx_oauth2client' => [
-                    'action' => 'verify',
-                ],
-            ],
-            $request
-        );
+        return $this->callbackUriBuilder->buildFrontendLinkingUri($providerId, $request);
     }
 
     private function redirectWithWarning(string $redirectUri, ServerRequestInterface $request): ResponseInterface

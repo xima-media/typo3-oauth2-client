@@ -19,6 +19,7 @@ use Waldhacker\Oauth2Client\Exception\MissingConfigurationException;
 use Waldhacker\Oauth2Client\Frontend\RequestStates;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
+use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -35,6 +36,7 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
         private readonly SessionManager $sessionManager,
         private readonly IdentityService $identityService,
         private readonly SiteService $siteService,
+        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly RequestStates $requestStates,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
@@ -113,6 +115,10 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             $this->buildCallbackUri($providerId, $request),
             $request
         );
+        if ($authorizationUrl === null) {
+            $this->sessionManager->removeSessionData($request);
+            return;
+        }
 
         $response = $this->responseFactory->createResponse(302)->withHeader('location', $authorizationUrl);
         $response = $this->sessionManager->appendOAuth2CookieToResponse($response, $request);
@@ -216,14 +222,7 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
 
     private function buildCallbackUri(string $providerId, ServerRequestInterface $request): string
     {
-        return $this->siteService->buildCallbackUri(
-            [
-                'oauth2-provider' => $providerId,
-                // TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication->formfield_status
-                'logintype' => 'login',
-            ],
-            $request
-        );
+        return $this->callbackUriBuilder->buildFrontendLoginUri($providerId, $request);
     }
 
     private function getRequest(): ServerRequestInterface
