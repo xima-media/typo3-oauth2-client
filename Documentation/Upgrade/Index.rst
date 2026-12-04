@@ -43,6 +43,22 @@ The TER package now bundles ``league/oauth2-client``. Remove copies of the
 library that you loaded yourself for this extension, unless other extensions
 need them.
 
+.. _upgrade-request-token:
+
+Request token for password logins
+=================================
+
+Up to 4.0.6 the extension skipped the core request token check
+(``__RequestToken``) for every login. Now only OAuth2 login callbacks and
+frontend OAuth2 login starts without username and password skip it.
+
+**Custom login forms with username and password must send the request token**,
+as the core backend login and felogin forms do. In a felogin template, keep
+``requestToken="{requestToken}"`` on the form. Without it, the password login
+fails. Frontend OAuth2 buttons and login links without username and password
+need no token. The backend OAuth2 buttons are part of the core backend login
+form, which sends it.
+
 Identities and failed logins
 ============================
 
