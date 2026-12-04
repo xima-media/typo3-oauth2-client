@@ -16,7 +16,7 @@ At authentik
 #. Configure the provider:
 
    *  :guilabel:`Client type`: ``Confidential``
-   *  :guilabel:`Redirect URIs`: add the four
+   *  :guilabel:`Redirect URIs`: add the three
       :ref:`redirect URIs <configuration-redirect-uris>` as ``Strict`` entries,
       the frontend ones per site language. Once TYPO3 is configured,
       :ref:`oauth2:provider:check <configuration-check>` prints them. A

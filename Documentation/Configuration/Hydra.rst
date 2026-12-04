@@ -25,15 +25,14 @@ file with ``hydra import oauth2-client clients.json`` (Hydra v2):
            "scope": "openid offline",
            "token_endpoint_auth_method": "client_secret_post",
            "redirect_uris": [
-               "https://example.com/typo3/login?loginProvider=1616569531&oauth2-provider=hydra&login_status=login&commandLI=attempt",
-               "https://example.com/typo3/oauth2/callback/handle?oauth2-provider=hydra&action=callback",
-               "https://example.com/_oauth2?oauth2-provider=hydra&logintype=login",
-               "https://example.com/_oauth2?oauth2-provider=hydra&tx_oauth2client%5Baction%5D=verify"
+               "https://example.com/typo3/login",
+               "https://example.com/typo3/oauth2/callback/handle",
+               "https://example.com/_oauth2"
            ]
        }
    ]
 
-Add the frontend URIs once per site and language, see
+Add the frontend URI once per site and language, see
 :ref:`configuration-redirect-uris`. Copy the client ID and secret Hydra
 returns.
 

@@ -279,34 +279,37 @@ Redirect URIs
 =============
 
 The provider only redirects back to URIs you registered for the client.
-TYPO3 uses four of them. Replace ``<identifier>`` with the provider identifier.
+TYPO3 uses three of them, the same for every provider, and none has a query
+string. Providers that compare redirect URIs exactly (for example AD FS) accept
+them.
 
 Backend login
-   ``https://example.com/typo3/login?loginProvider=1616569531&oauth2-provider=<identifier>&login_status=login&commandLI=attempt``
+   ``https://example.com/typo3/login``
 
 Backend linking (user settings)
-   ``https://example.com/typo3/oauth2/callback/handle?oauth2-provider=<identifier>&action=callback``
+   ``https://example.com/typo3/oauth2/callback/handle``
 
-Frontend login
-   ``https://example.com/_oauth2?oauth2-provider=<identifier>&logintype=login``
-
-Frontend linking (plugin)
-   ``https://example.com/_oauth2?oauth2-provider=<identifier>&tx_oauth2client%5Baction%5D=verify``
+Frontend login and linking (plugin)
+   ``https://example.com/_oauth2``
 
 Where the URIs differ per installation:
 
 *  The backend URIs use the host the backend is called with and its entry
    point (``/typo3``).
-*  The frontend URIs use the base of the current **site language** and its
+*  The frontend URI uses the base of the current **site language** and its
    :ref:`callback slug <configuration-frontend>` (default ``_oauth2``). A site
-   with ``/de/`` as German base needs ``https://example.com/de/_oauth2?…`` as
-   well. Register the frontend URIs for every site and language that offers
+   with ``/de/`` as German base needs ``https://example.com/de/_oauth2`` as
+   well. Register the frontend URI for every site and language that offers
    the provider.
-*  Some providers compare the full URI including the query string, others
-   only scheme, host and path. Registering the full URIs works with both.
+*  Register only the URIs you use: the backend linking URI is needed only if
+   backend users link providers in their user settings.
 
-The :ref:`CLI command <configuration-check>` prints the redirect URIs of each
-provider.
+TYPO3 keeps provider, purpose and state of a pending login in the OAuth2
+session, not in the URI. A callback that does not match the session of the
+browser is rejected and logged.
+
+The :ref:`CLI command <configuration-check>` prints the redirect URIs to
+register, with the providers that use them.
 
 .. _configuration-check:
 
@@ -319,9 +322,10 @@ Checking a provider
 
 The command is read-only. For each provider (or the given one) it prints the
 endpoints and the PKCE method, loads the discovery document of an
-:confval:`issuer <provider-issuer>` provider (uncached) and checks its issuer,
-and lists the redirect URIs to register: backend login and linking, and the
-frontend URIs of every site language that enables the provider. The CLI does
+:confval:`issuer <provider-issuer>` provider (uncached) and checks its issuer.
+Then it lists each redirect URI to register once, with the providers that use
+it: backend login and linking, and the frontend URI of every site language
+that enables a provider. The CLI does
 not know the backend host: pass ``--base-url`` (scheme, host and the path of
 the installation) for absolute backend URIs; the backend entry point
 (``$GLOBALS['TYPO3_CONF_VARS']['BE']['entryPoint']``) is applied. The
@@ -385,8 +389,9 @@ Enabled OAuth2 providers (``enabled_oauth2_providers``)
    Providers with the ``frontend`` scope that this site offers, in this order.
 
 The OAuth2 callback slug (``oauth2_callback_slug``)
-   Path of the frontend redirect URIs, default ``_oauth2``. It must not be the
-   slug of a page.
+   Path of the frontend redirect URI, default ``_oauth2``. It may be the slug
+   of the felogin page: a callback is recognised by its ``code``, ``state`` or
+   ``error`` parameter, other requests render the page.
 
 Storage Folder for Frontend Users (``oauth2_storage_pid``)
    **Required.** Only frontend users in this folder (not in subfolders) can

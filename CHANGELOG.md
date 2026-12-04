@@ -11,6 +11,8 @@
 
 * Suggest `typo3/cms-setup` instead of requiring it: Composer installations on TYPO3 13.4 need it to manage providers in the user settings [Maik Schneider]
 
+* Send fixed redirect URIs without query string, the same for every provider: `/typo3/login`, `/typo3/oauth2/callback/handle` and `<language base>/<callback slug>` for frontend login and linking. Register them at every provider before updating, see "Redirect URIs" in the upgrade guide [Maik Schneider]
+
 ### Features
 
 * Add the `IdentityService` API to find, link and unlink identities of backend and frontend users; the logins and the linking flows use it [Maik Schneider]
@@ -36,6 +38,10 @@
 * Keep frontend logins started by a link working on TYPO3 v14 [Maik Schneider]
 
 * Allow installations without Composer on TYPO3 v14.3, where EXT:setup is part of EXT:backend [Maik Schneider]
+
+* Resolve provider callbacks against the OAuth2 session only: provider, purpose and redirect URI come from the pending authorization, the state is used once, and a callback without OAuth2 session writes nothing [Maik Schneider]
+
+* Send the user back to the start page after a rejected frontend callback or a provider error instead of rendering the callback slug, without repeating a form submission [Maik Schneider]
 
 ### Tasks
 
