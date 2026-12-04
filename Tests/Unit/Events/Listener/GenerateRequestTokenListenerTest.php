@@ -85,6 +85,7 @@ final class GenerateRequestTokenListenerTest extends UnitTestCase
         ];
         yield 'frontend authorization start with a username' => [true, self::createAuthorizationStart('mock', ['user' => 'user'])];
         yield 'frontend authorization start with a password' => [true, self::createAuthorizationStart('mock', ['pass' => 'pass'])];
+        yield 'frontend authorization start with the username 0' => [true, self::createAuthorizationStart('mock', ['user' => '0', 'pass' => '0'])];
         yield 'frontend authorization start with an unknown provider' => [true, self::createAuthorizationStart('unknown', [])];
         yield 'frontend authorization start with a provider not enabled for the site' => [true, self::createAuthorizationStart('disabled', [])];
         yield 'frontend authorization start with a backend provider' => [true, self::createAuthorizationStart('backend', [])];

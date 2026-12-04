@@ -50,8 +50,11 @@ class GenerateRequestTokenListener
     private function isFrontendAuthorizationStart(ServerRequestInterface $request): bool
     {
         $parsedBody = $request->getParsedBody();
-        if (is_array($parsedBody) && (!empty($parsedBody['user']) || !empty($parsedBody['pass']))) {
-            return false;
+        foreach (['user', 'pass'] as $field) {
+            // Read like AbstractUserAuthentication::getLoginFormData(), which is internal
+            if (is_array($parsedBody) && is_string($parsedBody[$field] ?? null) && $parsedBody[$field] !== '') {
+                return false;
+            }
         }
 
         $providerId = $request->getAttribute('oauth2.requestedProvider');
