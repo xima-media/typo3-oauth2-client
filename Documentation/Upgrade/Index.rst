@@ -55,7 +55,9 @@ frontend OAuth2 login starts without username and password skip it.
 **Custom login forms with username and password must send the request token**,
 as the core backend login and felogin forms do. In a felogin template, keep
 ``requestToken="{requestToken}"`` on the form. Without it, the password login
-fails. OAuth2 buttons and login links need no token.
+fails. Frontend OAuth2 buttons and login links without username and password
+need no token. The backend OAuth2 buttons are part of the core backend login
+form, which sends it.
 
 Identities and failed logins
 ============================
