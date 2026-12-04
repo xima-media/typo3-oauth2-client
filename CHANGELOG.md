@@ -17,6 +17,14 @@
 
 * Log a warning with provider and remote user ID for every failed login [Maik Schneider]
 
+* Configure OpenID Connect providers by their issuer: endpoints and defaults come from the discovery document, which is cached [Maik Schneider]
+
+* Use PKCE (`S256` by default for issuer providers, `options.pkceMethod` for others); the code verifier is kept in the OAuth2 session [Maik Schneider]
+
+* Send requests to the provider with the TYPO3 HTTP client, so the TYPO3 proxy and TLS settings apply [Maik Schneider]
+
+* Add the read-only command `oauth2:provider:check` that checks the discovery document and prints the redirect URIs of a provider [Maik Schneider]
+
 ### Bugfixes
 
 * Log in users whose identity is linked several times to the same account instead of rejecting them as ambiguous [Maik Schneider]

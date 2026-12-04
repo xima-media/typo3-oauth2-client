@@ -35,27 +35,22 @@ Without Composer, install `oauth2_client` from the [TER](https://extensions.typo
 
 ## Minimal configuration
 
-In `config/system/additional.php`, here for an OpenID Connect provider:
+In `config/system/additional.php`, here for an OpenID Connect provider configured by its issuer (endpoints come from its discovery document, PKCE is on):
 
 ```php
 $GLOBALS['TYPO3_CONF_VARS']['BE']['cookieSameSite'] = 'lax';
 
 $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2_client']['providers']['authentik'] = [
     'label' => 'Company SSO',
+    'issuer' => getenv('OAUTH2_AUTHENTIK_ISSUER'),
     'options' => [
-        'clientId' => getenv('AUTHENTIK_CLIENT_ID'),
-        'clientSecret' => getenv('AUTHENTIK_CLIENT_SECRET'),
-        'urlAuthorize' => 'https://auth.example.com/application/o/authorize/',
-        'urlAccessToken' => 'https://auth.example.com/application/o/token/',
-        'urlResourceOwnerDetails' => 'https://auth.example.com/application/o/userinfo/',
-        'responseResourceOwnerId' => 'sub',
-        'scopes' => ['openid', 'email', 'profile'],
-        'scopeSeparator' => ' ',
+        'clientId' => getenv('OAUTH2_AUTHENTIK_CLIENT_ID'),
+        'clientSecret' => getenv('OAUTH2_AUTHENTIK_CLIENT_SECRET'),
     ],
 ];
 ```
 
-Then register the redirect URIs at the provider and, for the frontend, enable the provider and a user storage folder in the site configuration.
+Then register the redirect URIs at the provider (`vendor/bin/typo3 oauth2:provider:check` prints them) and, for the frontend, enable the provider and a user storage folder in the site configuration.
 
 ## Documentation
 

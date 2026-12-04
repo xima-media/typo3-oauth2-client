@@ -26,6 +26,10 @@ The extension adds OAuth2 / OpenID Connect logins to TYPO3:
    ``GenericProvider`` works with every provider that has an authorization,
    a token and a user info endpoint. With Composer you can also use a provider
    package, for example ``league/oauth2-github``.
+*  **OpenID Connect discovery and PKCE:** an OpenID Connect provider needs
+   only its issuer, client ID and secret; logins use PKCE.
+*  **Configuration check:** ``vendor/bin/typo3 oauth2:provider:check`` checks
+   a provider and prints the redirect URIs to register.
 *  **Backend MFA stays in place:** after an OAuth2 backend login, TYPO3 still
    asks for the multi-factor authentication of the user.
 

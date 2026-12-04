@@ -21,8 +21,8 @@ from environment variables.
 Complete example
 ================
 
-One provider for backend and frontend, using the bundled ``GenericProvider``
-with an OpenID Connect provider (here: authentik):
+One provider for backend and frontend, an OpenID Connect provider (here:
+authentik) configured by its issuer:
 
 .. code-block:: php
    :caption: config/system/additional.php
@@ -42,15 +42,10 @@ with an OpenID Connect provider (here: authentik):
                Oauth2ProviderManager::SCOPE_BACKEND,
                Oauth2ProviderManager::SCOPE_FRONTEND,
            ],
+           'issuer' => getenv('OAUTH2_AUTHENTIK_ISSUER'),
            'options' => [
-               'clientId' => getenv('AUTHENTIK_CLIENT_ID'),
-               'clientSecret' => getenv('AUTHENTIK_CLIENT_SECRET'),
-               'urlAuthorize' => 'https://auth.example.com/application/o/authorize/',
-               'urlAccessToken' => 'https://auth.example.com/application/o/token/',
-               'urlResourceOwnerDetails' => 'https://auth.example.com/application/o/userinfo/',
-               'responseResourceOwnerId' => 'sub',
-               'scopes' => ['openid', 'email', 'profile'],
-               'scopeSeparator' => ' ',
+               'clientId' => getenv('OAUTH2_AUTHENTIK_CLIENT_ID'),
+               'clientSecret' => getenv('OAUTH2_AUTHENTIK_CLIENT_SECRET'),
            ],
        ],
    ];
@@ -58,6 +53,66 @@ with an OpenID Connect provider (here: authentik):
 The array key (``authentik``) is the *provider identifier*. It is part of the
 redirect URIs and of every stored identity: do not change it once users have
 linked their accounts.
+
+.. _configuration-oidc:
+
+OpenID Connect discovery
+========================
+
+With :confval:`issuer <provider-issuer>`, TYPO3 reads the endpoints from the
+discovery document of the provider
+(``<issuer>/.well-known/openid-configuration``) and sets the OpenID Connect
+defaults:
+
+.. list-table::
+   :header-rows: 1
+
+   *  -  Option
+      -  Value
+   *  -  ``urlAuthorize``, ``urlAccessToken``, ``urlResourceOwnerDetails``
+      -  ``authorization_endpoint``, ``token_endpoint``, ``userinfo_endpoint``
+         of the discovery document
+   *  -  ``responseResourceOwnerId``
+      -  ``'sub'``
+   *  -  ``scopes``
+      -  ``['openid', 'email', 'profile']``
+   *  -  ``scopeSeparator``
+      -  ``' '``
+   *  -  ``pkceMethod``
+      -  ``'S256'``
+
+Every key set in :confval:`options <provider-options>` wins over these values.
+
+The document is cached for a day in the cache ``oauth2_client`` (group
+``system``). Its ``issuer`` must match the configured one; a missing or
+additional trailing slash is accepted. If the document cannot be loaded or the
+issuer does not match, the login is stopped and an error is logged. Check a
+provider with the :ref:`CLI command <configuration-check>`.
+
+Providers configured with endpoints, without ``issuer``, work as before.
+
+.. _configuration-pkce:
+
+PKCE
+====
+
+`PKCE <https://www.rfc-editor.org/rfc/rfc7636>`__ protects the authorization
+code. Providers configured by :confval:`issuer <provider-issuer>` use it with
+the method ``S256``. For providers with endpoints, set
+:confval:`options.pkceMethod <provider-options-pkcemethod>` to ``'S256'``. To
+turn it off for an issuer provider, set it to ``null``.
+
+.. _configuration-http-client:
+
+HTTP requests
+=============
+
+Requests to the provider (discovery, token, user info) use the TYPO3 HTTP
+client, so the settings in :php:`$GLOBALS['TYPO3_CONF_VARS']['HTTP']` apply,
+for example ``proxy`` and ``verify``. A provider that sets
+:confval:`options.proxy <provider-options-proxy>`, ``options.timeout`` or the
+``httpClient`` :confval:`collaborator <provider-collaborators>` keeps the
+client of league/oauth2-client instead.
 
 .. _configuration-provider-options:
 
@@ -109,6 +164,15 @@ Provider options
    :php:`Oauth2ProviderManager::SCOPE_FRONTEND` (``'frontend'``). Not to be
    confused with the OAuth2 scopes in :confval:`options.scopes <provider-options-scopes>`.
 
+.. confval:: issuer
+   :name: provider-issuer
+   :type: string
+   :Default: ``''``
+
+   Issuer URL of an OpenID Connect provider, for example
+   ``https://auth.example.com/application/o/typo3/``. Endpoints and defaults
+   come from its discovery document, see :ref:`configuration-oidc`.
+
 .. confval:: options
    :name: provider-options
    :type: array
@@ -137,14 +201,14 @@ Provider options
    :type: string
    :required: true
 
-   Authorization endpoint.
+   Authorization endpoint. Not needed with :confval:`issuer <provider-issuer>`.
 
 .. confval:: options.urlAccessToken
    :name: provider-options-urlaccesstoken
    :type: string
    :required: true
 
-   Token endpoint.
+   Token endpoint. Not needed with :confval:`issuer <provider-issuer>`.
 
 .. confval:: options.urlResourceOwnerDetails
    :name: provider-options-urlresourceownerdetails
@@ -152,6 +216,7 @@ Provider options
    :required: true
 
    Endpoint that returns the user (OpenID Connect: the user info endpoint).
+   Not needed with :confval:`issuer <provider-issuer>`.
 
 .. confval:: options.responseResourceOwnerId
    :name: provider-options-responseresourceownerid
@@ -175,13 +240,23 @@ Provider options
 
    Separator for the requested scopes. OpenID Connect providers expect ``' '``.
 
+.. confval:: options.pkceMethod
+   :name: provider-options-pkcemethod
+   :type: string
+   :Default: ``'S256'`` with :confval:`issuer <provider-issuer>`, else none
+
+   PKCE method, ``'S256'`` or ``'plain'``. ``null`` turns PKCE off. See
+   :ref:`configuration-pkce`.
+
 .. confval:: options.proxy
    :name: provider-options-proxy
    :type: string
 
-   Proxy for the HTTP requests to the provider, for example ``'127.0.0.1:8080'``.
-   With a proxy, ``options.verify => false`` turns off TLS verification
-   (debugging only). See the `league/oauth2-client documentation
+   Proxy for the HTTP requests to this provider, for example
+   ``'127.0.0.1:8080'``. Without it, the proxy of the TYPO3 HTTP settings
+   applies (:ref:`configuration-http-client`). With a proxy,
+   ``options.verify => false`` turns off TLS verification (debugging only).
+   See the `league/oauth2-client documentation
    <https://oauth2-client.thephpleague.com/usage/#using-a-proxy>`__.
 
 .. confval:: collaborators
@@ -225,6 +300,27 @@ Where the URIs differ per installation:
    the provider.
 *  Some providers compare the full URI including the query string, others
    only scheme, host and path. Registering the full URIs works with both.
+
+The :ref:`CLI command <configuration-check>` prints the redirect URIs of each
+provider.
+
+.. _configuration-check:
+
+Checking a provider
+===================
+
+.. code-block:: bash
+
+   vendor/bin/typo3 oauth2:provider:check [<identifier>] [--base-url=https://www.example.com]
+
+The command is read-only. For each provider (or the given one) it prints the
+endpoints and the PKCE method, loads the discovery document of an
+:confval:`issuer <provider-issuer>` provider (uncached) and checks its issuer,
+and lists the redirect URIs to register: backend login and linking, and the
+frontend URIs of every site language that enables the provider. The CLI does
+not know the backend host: pass ``--base-url`` for absolute backend URIs. The
+exit code is ``1`` if a discovery document is unusable or the provider is not
+configured.
 
 .. _configuration-backend:
 
