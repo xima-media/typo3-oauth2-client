@@ -1,5 +1,25 @@
 # TYPO3 OAuth2 login client (backend and frontend)
 
+> [!IMPORTANT]
+> **New versions are not on Packagist or TER yet.** The Packagist package `co-stack/typo3-oauth2-client` and the TER key `oauth2_client` are still being handed over from the previous maintainer. Until then, Packagist and TER only serve the old releases (4.0.6 and older).
+>
+> New versions are developed in this repository. To install one, add this repository to your project's `composer.json` first:
+>
+> ```bash
+> composer config repositories.oauth2-client vcs https://github.com/xima-media/typo3-oauth2-client.git
+> ```
+>
+> Then require the version you need:
+>
+> | Version | TYPO3 | Command | Before the tag exists |
+> |---|---|---|---|
+> | 4.0.7 (security fix) | 12.4, 13.4 | `composer require "co-stack/typo3-oauth2-client:^4.0.7"` | `4.x-dev` |
+> | 5.0 release candidate | 13.4, 14.3 | `composer require "co-stack/typo3-oauth2-client:^5.0@RC"` | `dev-feature/v14` |
+>
+> If `4.0.7` or `5.0.0-rc.1` is not listed under [tags](https://github.com/xima-media/typo3-oauth2-client/tags) yet, require the branch from the last column instead, e.g. `composer require "co-stack/typo3-oauth2-client:4.x-dev"`. You don't need to change `minimum-stability`: `@RC` and the branch names allow the pre-release for this package only.
+>
+> Classic mode (TER) installations can't update until the handover is done. This notice will be removed then.
+
 [![Tests](https://github.com/xima-media/typo3-oauth2-client/actions/workflows/tests.yml/badge.svg)](https://github.com/xima-media/typo3-oauth2-client/actions/workflows/tests.yml)
 [![Static Code Analysis](https://github.com/xima-media/typo3-oauth2-client/actions/workflows/sca.yml/badge.svg)](https://github.com/xima-media/typo3-oauth2-client/actions/workflows/sca.yml)
 
