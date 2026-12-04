@@ -1,0 +1,10 @@
+page = PAGE
+page.10 < styles.content.get
+
+plugin.tx_felogin_login.view.templateRootPaths.100 = EXT:oauth2_client/Tests/Acceptance/Fixtures/Templates/Felogin/
+
+# The core felogin form (with request token and signed storage pid) for password logins
+[traverse(page, "uid") == 8]
+  plugin.tx_felogin_login.view.templateRootPaths.100 >
+  plugin.tx_felogin_login.settings.pages = 2
+[END]

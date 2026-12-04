@@ -2,24 +2,9 @@
 
 declare(strict_types=1);
 
-/*
- * This file is part of the OAuth2 Client extension for TYPO3
- * - (c) 2021 waldhacker UG (haftungsbeschränkt)
- *
- * It is free software; you can redistribute it and/or modify it under
- * the terms of the GNU General Public License, either version 2
- * of the License, or any later version.
- *
- * For the full copyright and license information, please read the
- * LICENSE.txt file that was distributed with this source code.
- *
- * The TYPO3 project - inspiring people to share!
- */
-
 namespace Waldhacker\Oauth2Client\Authentication;
 
 use Doctrine\DBAL\Exception;
-use InvalidArgumentException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -29,10 +14,13 @@ use TYPO3\CMS\Core\Http\ImmediateResponseException;
 use TYPO3\CMS\Core\Http\ServerRequestFactory;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use TYPO3\CMS\Core\Site\Entity\Site;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationCallback;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
 use Waldhacker\Oauth2Client\Events\FrontendUserLookupEvent;
 use Waldhacker\Oauth2Client\Exception\MissingConfigurationException;
 use Waldhacker\Oauth2Client\Frontend\RequestStates;
-use Waldhacker\Oauth2Client\Repository\FrontendUserRepository;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -47,13 +35,12 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
-        private readonly FrontendUserRepository $frontendUserRepository,
+        private readonly IdentityService $identityService,
         private readonly SiteService $siteService,
         private readonly RequestStates $requestStates,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
-    ) {
-    }
+    ) {}
 
     /**
      * @return array|null
@@ -66,25 +53,22 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
     {
         $request = $this->getRequest();
         $providerId = (string)$request->getAttribute('oauth2.requestedProvider', '');
+        $callback = $request->getAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE);
         $isLoginController = $this->requestStates->isCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
 
-        $this->action = $isLoginController
-            && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_AUTHORIZE, $request)
-            ? 'authorize'
-            : (
-                $isLoginController
-                && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_VERIFY, $request)
-                ? 'verify'
-                : 'invalid'
-            );
+        $this->action = match (true) {
+            $isLoginController && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_AUTHORIZE, $request) => 'authorize',
+            $isLoginController
+                && $callback instanceof AuthorizationCallback
+                && $callback->authorization->purpose === AuthorizationPurpose::Login => 'verify',
+            default => 'invalid',
+        };
 
         if ($this->action === 'authorize') {
             $this->authorize($providerId, $request);
         }
-        if ($this->action === 'verify') {
-            $code = (string)$request->getAttribute('oauth2.code', '');
-            $state = (string)$request->getAttribute('oauth2.state', '');
-            return $this->verify($providerId, $code, $state, $request);
+        if ($callback instanceof AuthorizationCallback && $this->action === 'verify') {
+            return $this->verify($callback, $request);
         }
 
         return null;
@@ -103,7 +87,7 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
         return -100;
     }
 
-    public function processLoginData(array &$loginData, string $_): bool
+    public function processLoginData(array &$loginData): bool
     {
         $loginData['uname'] = $loginData['uname'] ?? '';
         $loginData['uident'] = $loginData['uident'] ?? '';
@@ -123,11 +107,16 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             return;
         }
 
-        $authorizationUrl = $this->oauth2Service->buildGetResourceOwnerAuthorizationUrl(
+        $authorizationUrl = $this->oauth2Service->startAuthorization(
             $providerId,
-            $this->buildCallbackUri($providerId, $request),
+            UserScope::Frontend,
+            AuthorizationPurpose::Login,
             $request
         );
+        if ($authorizationUrl === null) {
+            $this->sessionManager->removeSessionData($request);
+            return;
+        }
 
         $response = $this->responseFactory->createResponse(302)->withHeader('location', $authorizationUrl);
         $response = $this->sessionManager->appendOAuth2CookieToResponse($response, $request);
@@ -137,45 +126,35 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
     /**
      * @throws MissingConfigurationException
      * @throws Exception
-     * @throws SessionNotCreatedException
      */
-    private function verify(string $providerId, string $code, string $state, ServerRequestInterface $request): ?array
+    private function verify(AuthorizationCallback $callback, ServerRequestInterface $request): ?array
     {
-        if (
-            empty($providerId)
-            || empty($code)
-            || empty($state)
-            || !$this->oauth2ProviderManager->hasFrontendProvider($providerId)
-        ) {
-            return null;
-        }
-
-        $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
-            $state,
-            $providerId,
-            $this->buildCallbackUri($providerId, $request),
-            $request
-        );
+        $providerId = $callback->authorization->providerId;
+        $provider = $this->oauth2Service->buildProviderForCallback($callback->authorization);
         if ($provider === null) {
             return null;
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
             $provider,
-            $code
+            $callback->code
         );
         if ($accessToken === null) {
+            $this->logLoginFailure('the access token request failed', $providerId);
             return null;
         }
         $this->remoteUser = $this->oauth2Service->getResourceOwner($provider, $accessToken);
 
         if ($this->remoteUser === null) {
+            $this->logLoginFailure('the resource owner request failed', $providerId);
             return null;
         }
+        $remoteId = (string)$this->remoteUser->getId();
 
         /** @var Site|null $site */
         $site = $this->siteService->getSite();
         $language = $this->siteService->getLanguage();
         if ($site === null || $language === null) {
+            $this->logLoginFailure('the request has no site or language', $providerId, $remoteId);
             return null;
         }
         $siteConfiguration = $site->getConfiguration();
@@ -192,11 +171,7 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             );
         }
 
-        $typo3User = $this->frontendUserRepository->getUserByIdentity(
-            $providerId,
-            (string)$this->remoteUser->getId(),
-            (int)$storagePid
-        );
+        $typo3User = $this->identityService->findUser(UserScope::Frontend, $providerId, $remoteId, (int)$storagePid);
 
         /** @var FrontendUserLookupEvent $userLookupEvent */
         $userLookupEvent = $this->eventDispatcher->dispatch(
@@ -213,29 +188,26 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
         $typo3User = $userLookupEvent->getTypo3User();
 
         if ($typo3User === null) {
+            $this->logLoginFailure('no enabled frontend user in the storage folder is linked to the remote user', $providerId, $remoteId);
             unset($this->remoteUser);
         }
 
         return $typo3User;
     }
 
-    private function buildCallbackUri(string $providerId, ServerRequestInterface $request): string
+    private function logLoginFailure(string $reason, string $providerId, ?string $remoteId = null): void
     {
-        return $this->siteService->buildCallbackUri(
-            [
-                'oauth2-provider' => $providerId,
-                // TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication->formfield_status
-                'logintype' => 'login',
-            ],
-            $request
-        );
+        $this->logger?->warning('OAuth2 frontend login failed: ' . $reason, [
+            'provider' => $providerId,
+            'remoteId' => $remoteId,
+        ]);
     }
 
     private function getRequest(): ServerRequestInterface
     {
         $request = $GLOBALS['TYPO3_REQUEST'] ?? ServerRequestFactory::fromGlobals();
         if (!($request instanceof ServerRequestInterface)) {
-            throw new InvalidArgumentException(
+            throw new \InvalidArgumentException(
                 sprintf('Request must implement "%s"', ServerRequestInterface::class),
                 1643446001
             );

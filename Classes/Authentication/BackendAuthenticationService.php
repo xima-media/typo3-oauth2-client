@@ -2,37 +2,25 @@
 
 declare(strict_types=1);
 
-/*
- * This file is part of the OAuth2 Client extension for TYPO3
- * - (c) 2021 waldhacker UG (haftungsbeschränkt)
- *
- * It is free software; you can redistribute it and/or modify it under
- * the terms of the GNU General Public License, either version 2
- * of the License, or any later version.
- *
- * For the full copyright and license information, please read the
- * LICENSE.txt file that was distributed with this source code.
- *
- * The TYPO3 project - inspiring people to share!
- */
-
 namespace Waldhacker\Oauth2Client\Authentication;
 
 use Doctrine\DBAL\Exception;
-use InvalidArgumentException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
-use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Authentication\AbstractAuthenticationService;
 use TYPO3\CMS\Core\Http\ImmediateResponseException;
 use TYPO3\CMS\Core\Http\ServerRequestFactory;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationCallback;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
 use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
 use Waldhacker\Oauth2Client\Events\BackendUserLookupEvent;
-use Waldhacker\Oauth2Client\Repository\BackendUserRepository;
+use Waldhacker\Oauth2Client\Frontend\RequestStates;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -46,12 +34,10 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
-        private readonly BackendUserRepository $backendUserRepository,
-        private readonly UriBuilder $uriBuilder,
+        private readonly IdentityService $identityService,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
-    ) {
-    }
+    ) {}
 
     /**
      * @return ?array
@@ -75,20 +61,16 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             return null;
         }
 
-        $code = (string)($getParameters['code'] ?? '');
-        $state = (string)($getParameters['state'] ?? '');
-        $providerIdFromPost = (string)($postParameters['oauth2-provider'] ?? '');
-        $providerIdFromGet = (string)($getParameters['oauth2-provider'] ?? '');
-
-        $this->action = !empty($providerIdFromPost) && empty($code) && empty($state)
-            ? 'authorize'
-            : (!empty($providerIdFromGet) && !empty($code) && !empty($state) ? 'verify' : 'invalid');
-
-        if ($this->action === 'authorize') {
-            $this->authorize($providerIdFromPost, $request);
+        $callback = $request->getAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE);
+        if ($callback instanceof AuthorizationCallback) {
+            $this->action = 'verify';
+            return $this->verify($callback, $request);
         }
-        if ($this->action === 'verify') {
-            return $this->verify($providerIdFromGet, $code, $state, $request);
+
+        $providerIdFromPost = (string)($postParameters['oauth2-provider'] ?? '');
+        if ($providerIdFromPost !== '') {
+            $this->action = 'authorize';
+            $this->authorize($providerIdFromPost, $request);
         }
 
         $this->sessionManager->removeSessionData($request);
@@ -108,7 +90,7 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         return -100;
     }
 
-    public function processLoginData(array &$loginData, string $_): bool
+    public function processLoginData(array &$loginData): bool
     {
         $loginData['uname'] = $loginData['uname'] ?? '';
         $loginData['uident'] = $loginData['uident'] ?? '';
@@ -129,11 +111,15 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             return;
         }
 
-        $authorizationUrl = $this->oauth2Service->buildGetResourceOwnerAuthorizationUrl(
+        $authorizationUrl = $this->oauth2Service->startAuthorization(
             $providerId,
-            $this->buildCallbackUri($providerId),
+            UserScope::Backend,
+            AuthorizationPurpose::Login,
             $request
         );
+        if ($authorizationUrl === null) {
+            return;
+        }
 
         $response = $this->responseFactory->createResponse(302)->withHeader('location', $authorizationUrl);
         $response = $this->sessionManager->appendOAuth2CookieToResponse($response, $request);
@@ -141,45 +127,32 @@ class BackendAuthenticationService extends AbstractAuthenticationService
     }
 
     /**
-     * @throws RouteNotFoundException
-     * @throws SessionNotCreatedException
      * @throws Exception
      */
-    private function verify(string $providerId, string $code, string $state, ServerRequestInterface $request): ?array
+    private function verify(AuthorizationCallback $callback, ServerRequestInterface $request): ?array
     {
-        if (
-            empty($providerId)
-            || empty($code)
-            || empty($state)
-            || !$this->oauth2ProviderManager->hasBackendProvider($providerId)
-        ) {
-            $this->sessionManager->removeSessionData($request);
-            return null;
-        }
-
-        $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
-            $state,
-            $providerId,
-            $this->buildCallbackUri($providerId),
-            $request
-        );
+        $providerId = $callback->authorization->providerId;
+        $provider = $this->oauth2Service->buildProviderForCallback($callback->authorization);
         if ($provider === null) {
             return null;
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
             $provider,
-            $code
+            $callback->code
         );
         if ($accessToken === null) {
+            $this->logLoginFailure('the access token request failed', $providerId);
             return null;
         }
         $this->remoteUser = $this->oauth2Service->getResourceOwner($provider, $accessToken);
 
         if ($this->remoteUser === null) {
+            $this->logLoginFailure('the resource owner request failed', $providerId);
             return null;
         }
 
-        $typo3User = $this->backendUserRepository->getUserByIdentity($providerId, (string)$this->remoteUser->getId());
+        $remoteId = (string)$this->remoteUser->getId();
+        $typo3User = $this->identityService->findUser(UserScope::Backend, $providerId, $remoteId);
 
         /** @var BackendUserLookupEvent $userLookupEvent */
         $userLookupEvent = $this->eventDispatcher->dispatch(new BackendUserLookupEvent(
@@ -193,31 +166,26 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         $typo3User = $userLookupEvent->getTypo3User();
 
         if ($typo3User === null) {
+            $this->logLoginFailure('no enabled backend user is linked to the remote user', $providerId, $remoteId);
             unset($this->remoteUser);
         }
 
         return $typo3User;
     }
 
-    /**
-     * @throws RouteNotFoundException
-     */
-    private function buildCallbackUri(string $providerId): string
+    private function logLoginFailure(string $reason, string $providerId, ?string $remoteId = null): void
     {
-        return (string)$this->uriBuilder->buildUriFromRoute('login', [
-            'loginProvider' => Oauth2LoginProvider::PROVIDER_ID,
-            'oauth2-provider' => $providerId,
-            // TYPO3\CMS\Core\Authentication\BackendUserAuthentication->formfield_status
-            'login_status' => 'login',
-            'commandLI' => 'attempt',
-        ], UriBuilder::ABSOLUTE_URL);
+        $this->logger?->warning('OAuth2 backend login failed: ' . $reason, [
+            'provider' => $providerId,
+            'remoteId' => $remoteId,
+        ]);
     }
 
     private function getRequest(): ServerRequestInterface
     {
         $request = $GLOBALS['TYPO3_REQUEST'] ?? ServerRequestFactory::fromGlobals();
         if (!($request instanceof ServerRequestInterface)) {
-            throw new InvalidArgumentException(
+            throw new \InvalidArgumentException(
                 sprintf('Request must implement "%s"', ServerRequestInterface::class),
                 1643446001
             );

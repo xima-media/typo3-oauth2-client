@@ -2,23 +2,8 @@
 
 declare(strict_types=1);
 
-/*
- * This file is part of the OAuth2 Client extension for TYPO3
- * - (c) 2021 waldhacker UG (haftungsbeschränkt)
- *
- * It is free software; you can redistribute it and/or modify it under
- * the terms of the GNU General Public License, either version 2
- * of the License, or any later version.
- *
- * For the full copyright and license information, please read the
- * LICENSE.txt file that was distributed with this source code.
- *
- * The TYPO3 project - inspiring people to share!
- */
-
 namespace Waldhacker\Oauth2Client\Service;
 
-use InvalidArgumentException;
 use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Core\Http\ServerRequestFactory;
 use TYPO3\CMS\Core\Http\Uri;
@@ -26,6 +11,9 @@ use TYPO3\CMS\Core\Site\Entity\Site;
 use TYPO3\CMS\Core\Site\Entity\SiteInterface;
 use TYPO3\CMS\Core\Site\Entity\SiteLanguage;
 
+/**
+ * @internal
+ */
 class SiteService
 {
     public const CALLBACK_SLUG = '_oauth2';
@@ -42,19 +30,22 @@ class SiteService
         return $request->getAttribute('language');
     }
 
-    public function buildCallbackUri(array $queryParameters, ?ServerRequestInterface $request = null): string
+    /**
+     * The frontend redirect URI of the site language, for login and linking alike.
+     */
+    public function buildCallbackUri(?ServerRequestInterface $request = null): string
     {
         return sprintf(
-            '%s?%s',
-            $this->buildCallbackBaseUri($request),
-            http_build_query($queryParameters)
+            '%s/%s',
+            $this->getBaseUri($request),
+            $this->buildCallbackSlug($request)
         );
     }
 
     public function doesTheRemoteInstanceCallUsBack(?ServerRequestInterface $request = null): bool
     {
         $request = $this->getRequest($request);
-        $callbackUri = new Uri($this->buildCallbackBaseUri($request));
+        $callbackUri = new Uri($this->buildCallbackUri($request));
         return trim($request->getUri()->getPath(), '/') === trim($callbackUri->getPath(), '/');
     }
 
@@ -71,21 +62,12 @@ class SiteService
         return rtrim($base, '/');
     }
 
-    private function buildCallbackBaseUri(?ServerRequestInterface $request = null): string
-    {
-        return sprintf(
-            '%s/%s',
-            $this->getBaseUri($request),
-            $this->buildCallbackSlug($request)
-        );
-    }
-
     private function buildCallbackSlug(?ServerRequestInterface $request = null): string
     {
         /** @var Site|null $site */
         $site = $this->getSite($request);
         $language = $this->getLanguage($request);
-        if ($site === null || $language === null) {
+        if (!$site instanceof Site || $language === null) {
             return self::CALLBACK_SLUG;
         }
 
@@ -103,7 +85,7 @@ class SiteService
     {
         $request = $request ?? $GLOBALS['TYPO3_REQUEST'] ?? ServerRequestFactory::fromGlobals();
         if (!($request instanceof ServerRequestInterface)) {
-            throw new InvalidArgumentException(
+            throw new \InvalidArgumentException(
                 sprintf('Request must implement "%s"', ServerRequestInterface::class),
                 1643446000
             );

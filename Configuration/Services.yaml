@@ -45,8 +45,17 @@ services:
       - name: event.listener
         identifier: 'oauth2_client_req_token'
 
+  Waldhacker\Oauth2Client\Identity\IdentityService:
+    public: true
+
   Waldhacker\Oauth2Client\Service\Oauth2ProviderManager:
     public: true
 
-  Waldhacker\Oauth2Client\Updates\RenameClientConfigsTableUpdateWizard20220122130120:
-    public: true
+  cache.oauth2_client:
+    class: TYPO3\CMS\Core\Cache\Frontend\FrontendInterface
+    factory: ['@TYPO3\CMS\Core\Cache\CacheManager', 'getCache']
+    arguments: ['oauth2_client']
+
+  Waldhacker\Oauth2Client\Service\OidcDiscovery:
+    arguments:
+      $cache: '@cache.oauth2_client'

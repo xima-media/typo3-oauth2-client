@@ -1,6 +1,63 @@
 # Changelog
 
 
+## 5.0.0 (unreleased)
+
+### Breaking
+
+* Drop TYPO3 v12 support, require PHP 8.2 [Maik Schneider]
+
+* Remove the upgrade wizard that renamed the 1.x table `tx_oauth2_client_configs`: update 1.x installations to 4.x and run its wizard first [Maik Schneider]
+
+* Suggest `typo3/cms-setup` instead of requiring it: Composer installations on TYPO3 13.4 need it to manage providers in the user settings [Maik Schneider]
+
+* Send fixed redirect URIs without query string, the same for every provider: `/typo3/login`, `/typo3/oauth2/callback/handle` and `<language base>/<callback slug>` for frontend login and linking. Register them at every provider before updating, see "Redirect URIs" in the upgrade guide [Maik Schneider]
+
+* Keep the core request token check for password logins (security fix, also in 4.0.7). Only OAuth2 login callbacks that match the pending authorization of the session and frontend OAuth2 login starts without credentials skip it. Custom password login forms must send the core `__RequestToken`, as the core login forms do [Maik Schneider]
+
+### Features
+
+* Add the `IdentityService` API to find, link and unlink identities of backend and frontend users; the logins and the linking flows use it [Maik Schneider]
+
+* Log a warning with provider and remote user ID for every failed login [Maik Schneider]
+
+* Configure OpenID Connect providers by their issuer: endpoints and defaults come from the discovery document, which is cached [Maik Schneider]
+
+* Use PKCE (`S256` by default for issuer providers, `options.pkceMethod` for others); the code verifier is kept in the OAuth2 session [Maik Schneider]
+
+* Send requests to the provider with the TYPO3 HTTP client, so the TYPO3 proxy and TLS settings apply [Maik Schneider]
+
+* Add the read-only command `oauth2:provider:check` that checks the discovery document and prints the redirect URIs of a provider [Maik Schneider]
+
+### Bugfixes
+
+* Log in users whose identity is linked several times to the same account instead of rejecting them as ambiguous [Maik Schneider]
+
+* Refuse to link a provider account that another user already uses, which used to block the login of both users [Maik Schneider]
+
+* Register the "manage providers" user setting under its own name, so saving user settings on TYPO3 v14 cannot move another user's identity [Maik Schneider]
+
+* Keep frontend logins started by a link working on TYPO3 v14 [Maik Schneider]
+
+* Allow installations without Composer on TYPO3 v14.3, where EXT:setup is part of EXT:backend [Maik Schneider]
+
+* Resolve provider callbacks against the OAuth2 session only: provider, purpose and redirect URI come from the pending authorization, the state is used once, and a callback without OAuth2 session writes nothing [Maik Schneider]
+
+* Send the user back to the start page after a rejected frontend callback or a provider error instead of rendering the callback slug, without repeating a form submission [Maik Schneider]
+
+### Tasks
+
+* TYPO3 v14 compatibility (13.4 and 14.3) [Maik Schneider]
+
+* Replace the functional test harness with unit, functional and Playwright end-to-end tests on TYPO3 13.4 and 14.3 [Maik Schneider]
+
+* Run tests and static code analysis on GitHub Actions; remove the outdated CI and TER publish workflows [Maik Schneider]
+
+* Bundle `league/oauth2-client` in the TER package with `eliashaeussler/typo3-vendor-bundler`; CI checks that the bundle matches `composer.json` [Maik Schneider]
+
+* Ship the GPL-2.0 text that matches the declared `GPL-2.0-or-later` licence; credits go to XIMA Media GmbH & contributors [Maik Schneider]
+
+
 ## 4.0.0 (2025-02-12)
 
 ### Tasks

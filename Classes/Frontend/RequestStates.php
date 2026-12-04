@@ -2,20 +2,6 @@
 
 declare(strict_types=1);
 
-/*
- * This file is part of the OAuth2 Client extension for TYPO3
- * - (c) 2021 waldhacker UG (haftungsbeschränkt)
- *
- * It is free software; you can redistribute it and/or modify it under
- * the terms of the GNU General Public License, either version 2
- * of the License, or any later version.
- *
- * For the full copyright and license information, please read the
- * LICENSE.txt file that was distributed with this source code.
- *
- * The TYPO3 project - inspiring people to share!
- */
-
 namespace Waldhacker\Oauth2Client\Frontend;
 
 use Psr\Http\Message\ServerRequestInterface;
@@ -24,11 +10,15 @@ class RequestStates
 {
     public const CONTROLLER_ATTRIBUTE = 'oauth2.controller';
     public const ACTION_ATTRIBUTE = 'oauth2.action';
+    /** The AuthorizationCallback of a provider callback that matched the session, backend and frontend */
+    public const AUTHORIZATION_ATTRIBUTE = 'oauth2.authorization';
     public const CONTROLLER_LOGIN = 'login';
     public const CONTROLLER_REGISTRATION = 'registration';
     public const ACTION_LOGIN_AUTHORIZE = 'login.authorize';
     public const ACTION_LOGIN_VERIFY = 'login.verify';
     public const ACTION_LOGIN_DONE = 'login.done';
+    /** A callback that did not match the pending authorization of the session, for login and linking */
+    public const ACTION_CALLBACK_FAILED = 'login.callbackFailed';
     public const ACTION_REGISTRATION_AUTHORIZE = 'registration.authorize';
     public const ACTION_REGISTRATION_VERIFY = 'registration.verify';
 

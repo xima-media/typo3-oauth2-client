@@ -2,53 +2,44 @@
 
 declare(strict_types=1);
 
-/*
- * This file is part of the OAuth2 Client extension for TYPO3
- * - (c) 2021 waldhacker UG (haftungsbeschränkt)
- *
- * It is free software; you can redistribute it and/or modify it under
- * the terms of the GNU General Public License, either version 2
- * of the License, or any later version.
- *
- * For the full copyright and license information, please read the
- * LICENSE.txt file that was distributed with this source code.
- *
- * The TYPO3 project - inspiring people to share!
- */
-
 namespace Waldhacker\Oauth2Client\Controller\Backend\Registration;
 
-use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Exception as DatabaseException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Context\Exception\AspectNotFoundException;
 use TYPO3\CMS\Core\Context\Exception\AspectPropertyNotFoundException;
 use TYPO3\CMS\Core\Context\UserAspect;
+use TYPO3\CMS\Core\Localization\LanguageService;
+use TYPO3\CMS\Core\Messaging\FlashMessage;
+use TYPO3\CMS\Core\Messaging\FlashMessageService;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
-use Waldhacker\Oauth2Client\Controller\Backend\AbstractBackendController;
-use Waldhacker\Oauth2Client\Repository\BackendUserRepository;
-use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
+use Waldhacker\Oauth2Client\Identity\IdentityAlreadyLinkedException;
+use Waldhacker\Oauth2Client\Identity\IdentityService;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
 
-class VerifyController extends AbstractBackendController
+readonly class VerifyController
 {
     public function __construct(
-        private readonly Oauth2Service $oauth2Service,
-        private readonly BackendUserRepository $backendUserRepository,
-        private readonly SessionManager $sessionManager,
-        private readonly UriBuilder $uriBuilder,
-        private readonly ResponseFactoryInterface $responseFactory,
-        private readonly Oauth2ProviderManager $oauth2ProviderManager,
-        private readonly Context $context
-    ) {
-    }
+        private Oauth2Service $oauth2Service,
+        private IdentityService $identityService,
+        private SessionManager $sessionManager,
+        private UriBuilder $uriBuilder,
+        private ResponseFactoryInterface $responseFactory,
+        private Context $context,
+        private LoggerInterface $logger,
+    ) {}
 
     /**
      * @throws AspectNotFoundException
@@ -62,43 +53,28 @@ class VerifyController extends AbstractBackendController
         if (empty($postParameters)) {
             return $this->redirectWithWarning($request);
         }
-        $providerId = (string)($postParameters['oauth2-provider'] ?? '');
-        $code = (string)($postParameters['oauth2-code'] ?? '');
-        $state = (string)($postParameters['oauth2-state'] ?? '');
         /** @var UserAspect $backendUser */
         $backendUser = $this->context->getAspect('backend.user');
-
-        if (
-            !$backendUser->isLoggedIn()
-            || empty($providerId)
-            || empty($code)
-            || empty($state)
-            || !$this->oauth2ProviderManager->hasBackendProvider($providerId)
-        ) {
+        if (!$backendUser->isLoggedIn()) {
             return $this->redirectWithWarning($request);
         }
 
-        $callbackUrl = (string)$this->uriBuilder->buildUriFromRoute(
-            'oauth2_registration_authorize',
-            [
-                'oauth2-provider' => $providerId,
-                'action' => 'callback',
-            ],
-            UriBuilder::ABSOLUTE_URL
-        );
-
-        $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
-            $state,
-            $providerId,
-            $callbackUrl,
-            $request
-        );
+        $callback = $this->oauth2Service->resolveCallback($request, UserScope::Backend, [AuthorizationPurpose::Link], [
+            'code' => $postParameters['oauth2-code'] ?? null,
+            'state' => $postParameters['oauth2-state'] ?? null,
+            'error' => $postParameters['oauth2-error'] ?? null,
+        ]);
+        if ($callback === null) {
+            return $this->redirectWithWarning($request);
+        }
+        $providerId = $callback->authorization->providerId;
+        $provider = $this->oauth2Service->buildProviderForCallback($callback->authorization);
         if ($provider === null) {
             return $this->redirectWithWarning($request);
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
             $provider,
-            $code
+            $callback->code
         );
         if ($accessToken === null) {
             return $this->redirectWithWarning($request);
@@ -107,9 +83,21 @@ class VerifyController extends AbstractBackendController
         $userid = (int)$backendUser->get('id');
 
         if ($remoteUser instanceof ResourceOwnerInterface) {
+            $remoteId = (string)$remoteUser->getId();
             try {
-                $this->backendUserRepository->persistIdentityForUser($providerId, (string)$remoteUser->getId(), $userid);
-            } catch (Exception) {
+                $this->identityService->link(UserScope::Backend, $providerId, $remoteId, $userid);
+            } catch (IdentityAlreadyLinkedException) {
+                $this->logger->warning('OAuth2 provider not linked: the remote user is linked to another backend user', [
+                    'provider' => $providerId,
+                    'remoteId' => $remoteId,
+                    'userUid' => $userid,
+                ]);
+                return $this->redirectWithWarning($request);
+            } catch (DatabaseException $exception) {
+                $this->logger->error('OAuth2 provider not linked: ' . $exception->getMessage(), [
+                    'provider' => $providerId,
+                    'userUid' => $userid,
+                ]);
                 return $this->redirectWithWarning($request);
             }
         } else {
@@ -149,5 +137,21 @@ class VerifyController extends AbstractBackendController
             ->withHeader('location', (string)$this->uriBuilder->buildUriFromRoute('oauth2_manage_providers'));
 
         return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
+    }
+
+    protected function addFlashMessage(
+        string $message,
+        string $title = '',
+        ContextualFeedbackSeverity $severity = ContextualFeedbackSeverity::INFO
+    ): void {
+        $flashMessageService = GeneralUtility::makeInstance(FlashMessageService::class);
+        $flashMessageService->getMessageQueueByIdentifier()->enqueue(
+            GeneralUtility::makeInstance(FlashMessage::class, $message, $title, $severity, true)
+        );
+    }
+
+    protected function getLanguageService(): LanguageService
+    {
+        return $GLOBALS['LANG'];
     }
 }
