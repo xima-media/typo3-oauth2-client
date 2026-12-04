@@ -20,6 +20,9 @@ use Waldhacker\Oauth2Client\Exception\DiscoveryException;
 use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Session\SessionManager;
 
+/**
+ * @internal
+ */
 class Oauth2Service
 {
     private LoggerInterface $logger;
@@ -175,56 +178,6 @@ class Oauth2Service
             sprintf('OAuth2 %s %s failed: %s', $scope->value, $flow, $reason),
             array_merge(['provider' => $providerId], $context)
         );
-    }
-
-    /**
-     * Null if the provider cannot be built (logged).
-     *
-     * @throws SessionNotCreatedException
-     */
-    public function buildGetResourceOwnerAuthorizationUrl(
-        string $providerId,
-        ?string $callbackUrl = null,
-        ?ServerRequestInterface $request = null
-    ): ?string {
-        $provider = $this->createProvider($providerId, $callbackUrl);
-        if ($provider === null) {
-            return null;
-        }
-        $authorizationUrl = $provider->getAuthorizationUrl();
-        $this->sessionManager->setAndSaveSessionData(
-            SessionManager::SESSION_NAME_FLOW,
-            [
-                'state' => $provider->getState(),
-                'pkceCode' => $provider->getPkceCode(),
-            ],
-            $request
-        );
-
-        return $authorizationUrl;
-    }
-
-    /**
-     * @throws SessionNotCreatedException
-     */
-    public function buildGetResourceOwnerProvider(
-        string $state,
-        string $providerId,
-        ?string $callbackUrl = null,
-        ?ServerRequestInterface $request = null
-    ): ?AbstractProvider {
-        $flow = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_FLOW, $request);
-        $this->sessionManager->setAndSaveSessionData(SessionManager::SESSION_NAME_FLOW, null, $request);
-        if (!is_array($flow) || !is_string($flow['state'] ?? null) || $flow['state'] === '' || $flow['state'] !== $state) {
-            return null;
-        }
-
-        $provider = $this->createProvider($providerId, $callbackUrl);
-        $pkceCode = $flow['pkceCode'] ?? null;
-        if ($provider !== null && is_string($pkceCode) && $pkceCode !== '') {
-            $provider->setPkceCode($pkceCode);
-        }
-        return $provider;
     }
 
     private function createProvider(string $providerId, ?string $callbackUrl): ?AbstractProvider

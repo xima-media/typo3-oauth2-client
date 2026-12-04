@@ -185,8 +185,6 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
     private function oauth2Service(string $failure, string $remoteId): Oauth2Service
     {
         $oauth2Service = self::createStub(Oauth2Service::class);
-        $oauth2Service->method('buildGetResourceOwnerProvider')
-            ->willReturn($failure === 'state' ? null : self::createStub(AbstractProvider::class));
         $oauth2Service->method('buildProviderForCallback')->willReturn(self::createStub(AbstractProvider::class));
         $oauth2Service->method('buildGetResourceOwnerAccessToken')
             ->willReturn($failure === 'token' ? null : new AccessToken(['access_token' => 'secret-token']));

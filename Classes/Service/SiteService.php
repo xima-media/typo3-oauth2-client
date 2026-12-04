@@ -11,6 +11,9 @@ use TYPO3\CMS\Core\Site\Entity\Site;
 use TYPO3\CMS\Core\Site\Entity\SiteInterface;
 use TYPO3\CMS\Core\Site\Entity\SiteLanguage;
 
+/**
+ * @internal
+ */
 class SiteService
 {
     public const CALLBACK_SLUG = '_oauth2';
