@@ -25,6 +25,7 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 use Waldhacker\Oauth2Client\Identity\IdentityAlreadyLinkedException;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
+use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -36,6 +37,7 @@ readonly class VerifyController
         private IdentityService $identityService,
         private SessionManager $sessionManager,
         private UriBuilder $uriBuilder,
+        private CallbackUriBuilder $callbackUriBuilder,
         private ResponseFactoryInterface $responseFactory,
         private Oauth2ProviderManager $oauth2ProviderManager,
         private Context $context,
@@ -70,14 +72,7 @@ readonly class VerifyController
             return $this->redirectWithWarning($request);
         }
 
-        $callbackUrl = (string)$this->uriBuilder->buildUriFromRoute(
-            'oauth2_registration_authorize',
-            [
-                'oauth2-provider' => $providerId,
-                'action' => 'callback',
-            ],
-            UriBuilder::ABSOLUTE_URL
-        );
+        $callbackUrl = $this->callbackUriBuilder->buildBackendLinkingUri($providerId);
 
         $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
             $state,

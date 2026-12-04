@@ -10,9 +10,11 @@ use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationExtensionNotConfiguredException;
 use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationPathDoesNotExistException;
 use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
+use TYPO3\CMS\Core\Http\Client\GuzzleClientFactory;
 use TYPO3\CMS\Core\Site\Entity\Site;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use Waldhacker\Oauth2Client\Domain\Model\ProviderConfiguration;
+use Waldhacker\Oauth2Client\Exception\DiscoveryException;
 
 class Oauth2ProviderManager
 {
@@ -32,7 +34,9 @@ class Oauth2ProviderManager
      */
     public function __construct(
         ExtensionConfiguration $extensionConfiguration,
-        SiteService $siteService
+        SiteService $siteService,
+        private readonly OidcDiscovery $oidcDiscovery,
+        private readonly GuzzleClientFactory $guzzleClientFactory,
     ) {
         $this->siteService = $siteService;
         $extensionConfiguration = $extensionConfiguration->get('oauth2_client');
@@ -52,7 +56,8 @@ class Oauth2ProviderManager
                     $provider['implementationClassName'] ?? GenericProvider::class,
                     $scopes,
                     $provider['options'] ?? [],
-                    $provider['collaborators'] ?? []
+                    $provider['collaborators'] ?? [],
+                    is_array($provider) && is_string($provider['issuer'] ?? null) ? $provider['issuer'] : ''
                 );
             }
         }
@@ -60,9 +65,7 @@ class Oauth2ProviderManager
 
     /**
      * @api
-     * @param string $providerId
-     * @param string|null $redirectUrl
-     * @return AbstractProvider
+     * @throws DiscoveryException if the provider has an issuer and its discovery document is unusable
      */
     public function createProvider(string $providerId, ?string $redirectUrl = null): AbstractProvider
     {
@@ -71,6 +74,9 @@ class Oauth2ProviderManager
         }
         $provider = $this->providerConfigurations[$providerId];
         $options = $provider->getOptions();
+        if ($provider->getIssuer() !== '') {
+            $options = OidcDiscovery::buildProviderOptions($this->oidcDiscovery->getConfiguration($provider->getIssuer()), $options);
+        }
         if ($redirectUrl !== null) {
             $options['redirectUri'] = $redirectUrl;
         }
@@ -83,6 +89,10 @@ class Oauth2ProviderManager
                 $collaborators[$name] = $value;
             }
         }
+        // league builds its own client from these options; keep that for configurations that set them
+        if (!isset($collaborators['httpClient']) && !isset($options['proxy']) && !isset($options['timeout'])) {
+            $collaborators['httpClient'] = $this->guzzleClientFactory->getClient();
+        }
         /** @var class-string $implementationClassName */
         $implementationClassName = $provider->getImplementationClassName();
         /** @var AbstractProvider $implementation */
@@ -90,6 +100,9 @@ class Oauth2ProviderManager
         return $implementation;
     }
 
+    /**
+     * @return array<ProviderConfiguration>|null
+     */
     public function getConfiguredProviders(): ?array
     {
         $providers = $this->providerConfigurations;

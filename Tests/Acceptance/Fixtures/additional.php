@@ -33,4 +33,14 @@ $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2_client']['providers'] = [
     'mock' => $mockProvider('Mock', [Oauth2ProviderManager::SCOPE_BACKEND, Oauth2ProviderManager::SCOPE_FRONTEND], 'typo3-both'),
     'mock-be' => $mockProvider('Mock BE', [Oauth2ProviderManager::SCOPE_BACKEND], 'typo3-be'),
     'mock-fe' => $mockProvider('Mock FE', [Oauth2ProviderManager::SCOPE_FRONTEND], 'typo3-fe'),
+    // Endpoints, OpenID Connect defaults and PKCE come from the discovery document
+    'mock-oidc' => [
+        'label' => 'Mock OIDC',
+        'issuer' => $mockIssuer,
+        'scopes' => [Oauth2ProviderManager::SCOPE_BACKEND],
+        'options' => [
+            'clientId' => 'typo3-oidc',
+            'clientSecret' => 'secret',
+        ],
+    ],
 ];

@@ -1,5 +1,7 @@
 <?php
 
+use TYPO3\CMS\Core\Cache\Backend\FileBackend;
+use TYPO3\CMS\Core\Cache\Frontend\VariableFrontend;
 use TYPO3\CMS\Core\Utility\ExtensionManagementUtility;
 use TYPO3\CMS\Extbase\Utility\ExtensionUtility;
 use Waldhacker\Oauth2Client\Authentication\BackendAuthenticationService;
@@ -92,4 +94,11 @@ defined('TYPO3') || die();
 
     $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2_client']
         = $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['oauth2_client'] ?? [];
+
+    // OpenID Connect discovery documents
+    $GLOBALS['TYPO3_CONF_VARS']['SYS']['caching']['cacheConfigurations']['oauth2_client'] ??= [
+        'frontend' => VariableFrontend::class,
+        'backend' => FileBackend::class,
+        'groups' => ['system'],
+    ];
 })();

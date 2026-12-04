@@ -50,3 +50,12 @@ services:
 
   Waldhacker\Oauth2Client\Service\Oauth2ProviderManager:
     public: true
+
+  cache.oauth2_client:
+    class: TYPO3\CMS\Core\Cache\Frontend\FrontendInterface
+    factory: ['@TYPO3\CMS\Core\Cache\CacheManager', 'getCache']
+    arguments: ['oauth2_client']
+
+  Waldhacker\Oauth2Client\Service\OidcDiscovery:
+    arguments:
+      $cache: '@cache.oauth2_client'

@@ -7,7 +7,7 @@ VALUES (1, 0, 'Editors', 'user_setup');
 -- "typo3 setup" creates _cli_ and admin with low uids; OAuth personas carry no usable password
 INSERT INTO `be_users` (`uid`, `pid`, `username`, `password`, `admin`, `usergroup`, `email`, `realName`, `disable`, `tx_oauth2_client_configs`)
 VALUES
-	(10, 0, 'be-linked', '', 0, '1', 'be-linked@example.org', 'BE linked', 0, 2),
+	(10, 0, 'be-linked', '', 0, '1', 'be-linked@example.org', 'BE linked', 0, 3),
 	(11, 0, 'editor', '', 0, '1', 'editor@example.org', 'Editor', 0, 0),
 	(12, 0, 'be-twice-a', '', 0, '1', 'be-twice-a@example.org', 'BE twice A', 0, 1),
 	(13, 0, 'be-twice-b', '', 0, '1', 'be-twice-b@example.org', 'BE twice B', 0, 1),
@@ -21,4 +21,5 @@ VALUES
 	(3, 0, 13, 'mock', 'be-twice'),
 	(4, 0, 14, 'mock', 'be-disabled'),
 	(5, 0, 10, 'mock-fe', 'be-linked'),
-	(6, 0, 15, 'mock', 'be-linker');
+	(6, 0, 15, 'mock', 'be-linker'),
+	(7, 0, 10, 'mock-oidc', 'be-linked');

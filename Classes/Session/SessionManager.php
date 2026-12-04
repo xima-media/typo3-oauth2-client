@@ -23,7 +23,8 @@ class SessionManager
     use CookieHeaderTrait;
     use JwtTrait;
 
-    public const SESSION_NAME_STATE = 'oauth2-state';
+    /** The pending authorization: state and PKCE code verifier, consumed by the callback */
+    public const SESSION_NAME_FLOW = 'oauth2-flow';
     public const SESSION_NAME_ORIGINAL_REQUEST = 'oauth2-original-registration-request-data';
     private const REQUEST_TYPE_FE = 'FE';
     private const REQUEST_TYPE_BE = 'BE';

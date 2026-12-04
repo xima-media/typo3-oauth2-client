@@ -11,6 +11,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Core\Log\LogManager;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
+use Waldhacker\Oauth2Client\Exception\DiscoveryException;
 use Waldhacker\Oauth2Client\Session\SessionManager;
 
 class Oauth2Service
@@ -26,18 +27,26 @@ class Oauth2Service
     }
 
     /**
+     * Null if the provider cannot be built (logged).
+     *
      * @throws SessionNotCreatedException
      */
     public function buildGetResourceOwnerAuthorizationUrl(
         string $providerId,
         ?string $callbackUrl = null,
         ?ServerRequestInterface $request = null
-    ): string {
-        $provider = $this->oauth2ProviderManager->createProvider($providerId, $callbackUrl);
+    ): ?string {
+        $provider = $this->createProvider($providerId, $callbackUrl);
+        if ($provider === null) {
+            return null;
+        }
         $authorizationUrl = $provider->getAuthorizationUrl();
         $this->sessionManager->setAndSaveSessionData(
-            SessionManager::SESSION_NAME_STATE,
-            $provider->getState(),
+            SessionManager::SESSION_NAME_FLOW,
+            [
+                'state' => $provider->getState(),
+                'pkceCode' => $provider->getPkceCode(),
+            ],
             $request
         );
 
@@ -53,14 +62,30 @@ class Oauth2Service
         ?string $callbackUrl = null,
         ?ServerRequestInterface $request = null
     ): ?AbstractProvider {
-        $oauth2StateFromSession = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_STATE, $request);
-
-        $this->sessionManager->setAndSaveSessionData(SessionManager::SESSION_NAME_STATE, null, $request);
-        if (empty($oauth2StateFromSession) || $oauth2StateFromSession !== $state) {
+        $flow = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_FLOW, $request);
+        $this->sessionManager->setAndSaveSessionData(SessionManager::SESSION_NAME_FLOW, null, $request);
+        if (!is_array($flow) || !is_string($flow['state'] ?? null) || $flow['state'] === '' || $flow['state'] !== $state) {
             return null;
         }
 
-        return $this->oauth2ProviderManager->createProvider($providerId, $callbackUrl);
+        $provider = $this->createProvider($providerId, $callbackUrl);
+        $pkceCode = $flow['pkceCode'] ?? null;
+        if ($provider !== null && is_string($pkceCode) && $pkceCode !== '') {
+            $provider->setPkceCode($pkceCode);
+        }
+        return $provider;
+    }
+
+    private function createProvider(string $providerId, ?string $callbackUrl): ?AbstractProvider
+    {
+        try {
+            return $this->oauth2ProviderManager->createProvider($providerId, $callbackUrl);
+        } catch (DiscoveryException $exception) {
+            $this->logger->error('OAuth2 provider discovery failed: ' . $exception->getMessage(), [
+                'provider' => $providerId,
+            ]);
+            return null;
+        }
     }
 
     public function buildGetResourceOwnerAccessToken(AbstractProvider $provider, string $code): ?AccessToken

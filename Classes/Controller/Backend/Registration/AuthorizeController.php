@@ -10,7 +10,6 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerAwareTrait;
 use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
-use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Context\Exception\AspectNotFoundException;
 use TYPO3\CMS\Core\Context\UserAspect;
@@ -19,6 +18,7 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Utility\PathUtility;
 use TYPO3\CMS\Core\View\ViewFactoryData;
 use TYPO3\CMS\Core\View\ViewFactoryInterface;
+use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -36,7 +36,7 @@ class AuthorizeController implements LoggerAwareInterface
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
-        private readonly UriBuilder $uriBuilder,
+        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly Context $context,
         private readonly ViewFactoryInterface $viewFactory,
@@ -79,20 +79,20 @@ class AuthorizeController implements LoggerAwareInterface
      */
     private function authorize(string $providerId, ServerRequestInterface $request): ResponseInterface
     {
-        $callbackUrl = (string)$this->uriBuilder->buildUriFromRoute(
-            'oauth2_registration_authorize',
-            [
-                'oauth2-provider' => $providerId,
-                'action' => 'callback',
-            ],
-            UriBuilder::ABSOLUTE_URL
-        );
+        $callbackUrl = $this->callbackUriBuilder->buildBackendLinkingUri($providerId);
 
         $authorizationUrl = $this->oauth2Service->buildGetResourceOwnerAuthorizationUrl(
             $providerId,
             $callbackUrl,
             $request
         );
+        if ($authorizationUrl === null) {
+            $this->sessionManager->removeSessionData($request);
+            return $this->sessionManager->appendRemoveOAuth2CookieToResponse(
+                $this->responseFactory->createResponse(503),
+                $request
+            );
+        }
 
         $response = $this->responseFactory->createResponse(302)
             ->withHeader('location', $authorizationUrl);

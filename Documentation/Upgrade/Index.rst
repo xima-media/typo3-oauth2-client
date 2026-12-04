@@ -58,4 +58,25 @@ Behaviour changes:
 *  Extensions that read or write the identity tables themselves should use the
    :ref:`identity service <developer-identity-service>` instead.
 
+OpenID Connect, PKCE and HTTP requests
+======================================
+
+Existing provider configurations keep working. New and changed:
+
+*  Providers can be configured by their :ref:`issuer <configuration-oidc>`
+   (OpenID Connect discovery), with PKCE (``S256``) on by default.
+*  PKCE also works for providers with endpoints: set
+   :confval:`options.pkceMethod <provider-options-pkcemethod>`. Before, the
+   token request failed with it.
+*  **Requests to the provider use the TYPO3 HTTP client.** The proxy and TLS
+   settings in :php:`$GLOBALS['TYPO3_CONF_VARS']['HTTP']` now apply to them.
+   Providers with ``options.proxy``, ``options.timeout`` or an ``httpClient``
+   collaborator keep their own client.
+*  ``vendor/bin/typo3 oauth2:provider:check`` :ref:`checks a provider
+   <configuration-check>` and prints its redirect URIs.
+*  Code that calls ``Oauth2Service::buildGetResourceOwnerAuthorizationUrl()``
+   gets ``null`` when the discovery document of an issuer provider is unusable;
+   ``Oauth2ProviderManager::createProvider()`` throws a
+   ``DiscoveryException`` then.
+
 See the :ref:`changelog <changelog>` for all changes.

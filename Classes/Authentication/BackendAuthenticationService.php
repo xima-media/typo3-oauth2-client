@@ -10,7 +10,6 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
-use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Authentication\AbstractAuthenticationService;
 use TYPO3\CMS\Core\Http\ImmediateResponseException;
 use TYPO3\CMS\Core\Http\ServerRequestFactory;
@@ -19,6 +18,7 @@ use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
 use Waldhacker\Oauth2Client\Events\BackendUserLookupEvent;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
+use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -33,7 +33,7 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
         private readonly IdentityService $identityService,
-        private readonly UriBuilder $uriBuilder,
+        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
     ) {}
@@ -122,6 +122,9 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             $this->buildCallbackUri($providerId),
             $request
         );
+        if ($authorizationUrl === null) {
+            return;
+        }
 
         $response = $this->responseFactory->createResponse(302)->withHeader('location', $authorizationUrl);
         $response = $this->sessionManager->appendOAuth2CookieToResponse($response, $request);
@@ -206,13 +209,7 @@ class BackendAuthenticationService extends AbstractAuthenticationService
      */
     private function buildCallbackUri(string $providerId): string
     {
-        return (string)$this->uriBuilder->buildUriFromRoute('login', [
-            'loginProvider' => Oauth2LoginProvider::PROVIDER_ID,
-            'oauth2-provider' => $providerId,
-            // TYPO3\CMS\Core\Authentication\BackendUserAuthentication->formfield_status
-            'login_status' => 'login',
-            'commandLI' => 'attempt',
-        ], UriBuilder::ABSOLUTE_URL);
+        return $this->callbackUriBuilder->buildBackendLoginUri($providerId);
     }
 
     private function getRequest(): ServerRequestInterface
