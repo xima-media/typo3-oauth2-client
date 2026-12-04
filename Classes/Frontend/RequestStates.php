@@ -10,6 +10,8 @@ class RequestStates
 {
     public const CONTROLLER_ATTRIBUTE = 'oauth2.controller';
     public const ACTION_ATTRIBUTE = 'oauth2.action';
+    /** The AuthorizationCallback of a provider callback that matched the session, backend and frontend */
+    public const AUTHORIZATION_ATTRIBUTE = 'oauth2.authorization';
     public const CONTROLLER_LOGIN = 'login';
     public const CONTROLLER_REGISTRATION = 'registration';
     public const ACTION_LOGIN_AUTHORIZE = 'login.authorize';
