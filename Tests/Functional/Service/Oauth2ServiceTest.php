@@ -118,7 +118,7 @@ final class Oauth2ServiceTest extends AbstractFunctionalTestCase
 
         self::assertNotNull($subject->buildGetResourceOwnerProvider((string)$authorization['state'], 'oidc', self::CALLBACK, $request));
         self::assertNull($subject->buildGetResourceOwnerProvider((string)$authorization['state'], 'oidc', self::CALLBACK, $request));
-        self::assertNull($this->get(SessionManager::class)->getSessionData(SessionManager::SESSION_NAME_PKCE_CODE, $request));
+        self::assertNull($this->get(SessionManager::class)->getSessionData(SessionManager::SESSION_NAME_FLOW, $request));
     }
 
     #[Test]

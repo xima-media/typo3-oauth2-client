@@ -42,13 +42,11 @@ class Oauth2Service
         }
         $authorizationUrl = $provider->getAuthorizationUrl();
         $this->sessionManager->setAndSaveSessionData(
-            SessionManager::SESSION_NAME_STATE,
-            $provider->getState(),
-            $request
-        );
-        $this->sessionManager->setAndSaveSessionData(
-            SessionManager::SESSION_NAME_PKCE_CODE,
-            $provider->getPkceCode(),
+            SessionManager::SESSION_NAME_FLOW,
+            [
+                'state' => $provider->getState(),
+                'pkceCode' => $provider->getPkceCode(),
+            ],
             $request
         );
 
@@ -64,16 +62,14 @@ class Oauth2Service
         ?string $callbackUrl = null,
         ?ServerRequestInterface $request = null
     ): ?AbstractProvider {
-        $oauth2StateFromSession = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_STATE, $request);
-        $pkceCode = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_PKCE_CODE, $request);
-
-        $this->sessionManager->setAndSaveSessionData(SessionManager::SESSION_NAME_STATE, null, $request);
-        $this->sessionManager->setAndSaveSessionData(SessionManager::SESSION_NAME_PKCE_CODE, null, $request);
-        if (empty($oauth2StateFromSession) || $oauth2StateFromSession !== $state) {
+        $flow = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_FLOW, $request);
+        $this->sessionManager->setAndSaveSessionData(SessionManager::SESSION_NAME_FLOW, null, $request);
+        if (!is_array($flow) || !is_string($flow['state'] ?? null) || $flow['state'] === '' || $flow['state'] !== $state) {
             return null;
         }
 
         $provider = $this->createProvider($providerId, $callbackUrl);
+        $pkceCode = $flow['pkceCode'] ?? null;
         if ($provider !== null && is_string($pkceCode) && $pkceCode !== '') {
             $provider->setPkceCode($pkceCode);
         }
