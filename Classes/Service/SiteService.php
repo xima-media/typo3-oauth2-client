@@ -27,19 +27,22 @@ class SiteService
         return $request->getAttribute('language');
     }
 
-    public function buildCallbackUri(array $queryParameters, ?ServerRequestInterface $request = null): string
+    /**
+     * The frontend redirect URI of the site language, for login and linking alike.
+     */
+    public function buildCallbackUri(?ServerRequestInterface $request = null): string
     {
         return sprintf(
-            '%s?%s',
-            $this->buildCallbackBaseUri($request),
-            http_build_query($queryParameters)
+            '%s/%s',
+            $this->getBaseUri($request),
+            $this->buildCallbackSlug($request)
         );
     }
 
     public function doesTheRemoteInstanceCallUsBack(?ServerRequestInterface $request = null): bool
     {
         $request = $this->getRequest($request);
-        $callbackUri = new Uri($this->buildCallbackBaseUri($request));
+        $callbackUri = new Uri($this->buildCallbackUri($request));
         return trim($request->getUri()->getPath(), '/') === trim($callbackUri->getPath(), '/');
     }
 
@@ -54,15 +57,6 @@ class SiteService
             $base = sprintf('%s://%s', $request->getUri()->getScheme(), $request->getUri()->getAuthority());
         }
         return rtrim($base, '/');
-    }
-
-    private function buildCallbackBaseUri(?ServerRequestInterface $request = null): string
-    {
-        return sprintf(
-            '%s/%s',
-            $this->getBaseUri($request),
-            $this->buildCallbackSlug($request)
-        );
     }
 
     private function buildCallbackSlug(?ServerRequestInterface $request = null): string

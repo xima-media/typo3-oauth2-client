@@ -7,7 +7,9 @@ namespace Waldhacker\Oauth2Client\Service;
 use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
 use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 
 /**
  * The redirect URIs a provider calls back; each must be registered at the provider.
@@ -20,6 +22,18 @@ class CallbackUriBuilder
         private readonly UriBuilder $uriBuilder,
         private readonly SiteService $siteService,
     ) {}
+
+    /**
+     * @throws RouteNotFoundException
+     */
+    public function build(UserScope $scope, AuthorizationPurpose $purpose, ?ServerRequestInterface $request = null): string
+    {
+        if ($scope === UserScope::Frontend) {
+            return $this->siteService->buildCallbackUri($request);
+        }
+        $route = $purpose === AuthorizationPurpose::Login ? 'login' : 'oauth2_registration_authorize';
+        return (string)$this->uriBuilder->buildUriFromRoute($route, [], UriBuilder::ABSOLUTE_URL);
+    }
 
     /**
      * @throws RouteNotFoundException
@@ -48,20 +62,20 @@ class CallbackUriBuilder
 
     public function buildFrontendLoginUri(string $providerId, ?ServerRequestInterface $request = null): string
     {
-        return $this->siteService->buildCallbackUri([
+        return $this->siteService->buildCallbackUri($request) . '?' . http_build_query([
             'oauth2-provider' => $providerId,
             // TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication->formfield_status
             'logintype' => 'login',
-        ], $request);
+        ]);
     }
 
     public function buildFrontendLinkingUri(string $providerId, ?ServerRequestInterface $request = null): string
     {
-        return $this->siteService->buildCallbackUri([
+        return $this->siteService->buildCallbackUri($request) . '?' . http_build_query([
             'oauth2-provider' => $providerId,
             'tx_oauth2client' => [
                 'action' => 'verify',
             ],
-        ], $request);
+        ]);
     }
 }
