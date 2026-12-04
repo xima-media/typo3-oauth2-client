@@ -66,6 +66,8 @@ final class FrontendCallbackTest extends AbstractFunctionalTestCase
 
     private ?ServerRequestInterface $forwardedRequest = null;
 
+    private ?RegistrationController $registrationController = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -162,6 +164,40 @@ final class FrontendCallbackTest extends AbstractFunctionalTestCase
     }
 
     #[Test]
+    public function aMatchingLinkingCallbackReachesTheRegistrationAndNoLogin(): void
+    {
+        [$state, $cookie] = $this->startLinking();
+        $registrationController = $this->createMock(RegistrationController::class);
+        $registrationController->expects(self::once())->method('handleRequest')->willReturn(new Response('php://temp', 302));
+        $this->registrationController = $registrationController;
+
+        $this->handle('/_oauth2', ['code' => 'code', 'state' => $state, 'logintype' => 'login'], $cookie);
+
+        self::assertNotNull($this->forwardedRequest);
+        self::assertSame(RequestStates::CONTROLLER_REGISTRATION, $this->forwardedRequest->getAttribute(RequestStates::CONTROLLER_ATTRIBUTE));
+        self::assertSame(RequestStates::ACTION_REGISTRATION_VERIFY, $this->forwardedRequest->getAttribute(RequestStates::ACTION_ATTRIBUTE));
+        $callback = $this->forwardedRequest->getAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE);
+        self::assertInstanceOf(AuthorizationCallback::class, $callback);
+        self::assertSame(AuthorizationPurpose::Link, $callback->authorization->purpose);
+        self::assertArrayNotHasKey('logintype', $this->forwardedRequest->getQueryParams());
+    }
+
+    #[Test]
+    public function aRejectedLinkingCallbackReturnsToThePluginPageWithoutRegistration(): void
+    {
+        [, $cookie] = $this->startLinking();
+        $registrationController = $this->createMock(RegistrationController::class);
+        $registrationController->expects(self::never())->method('handleRequest');
+        $this->registrationController = $registrationController;
+
+        $response = $this->handle('/_oauth2', ['code' => 'code', 'state' => 'tampered'], $cookie);
+
+        $this->assertCallbackFailed();
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame(self::BASE . '/account', $response->getHeaderLine('location'));
+    }
+
+    #[Test]
     public function theSubRequestOfAFinishedLoginIsNoCallback(): void
     {
         [$state, $cookie] = $this->startLogin();
@@ -217,9 +253,29 @@ final class FrontendCallbackTest extends AbstractFunctionalTestCase
     }
 
     /**
+     * The link button of the manage providers plugin: the plugin page stored the return target before.
+     *
+     * @return array{string, string}
+     */
+    private function startLinking(): array
+    {
+        $request = $this->createRequest('/account', ['tx_oauth2client' => ['action' => 'authorize'], 'oauth2-provider' => 'mock'], null);
+        $sessionManager = new SessionManager();
+        $sessionManager->setAndSaveSessionData(
+            SessionManager::SESSION_NAME_ORIGINAL_REQUEST,
+            (new RedirectRequestService(new SiteService(), new Features()))->buildOriginalRequestData($this->createRequest('/account', [], null)),
+            $request
+        );
+        $url = (string)$this->service($sessionManager)->startAuthorization('mock', UserScope::Frontend, AuthorizationPurpose::Link, $request);
+        parse_str((string)parse_url($url, PHP_URL_QUERY), $authorization);
+
+        return [(string)$authorization['state'], $this->cookieOf($sessionManager, $request)];
+    }
+
+    /**
      * Runs the request through both OAuth2 middlewares; the page itself is never rendered for a callback.
      *
-     * @param array<string, string> $queryParameters
+     * @param array<string, mixed> $queryParameters
      */
     private function handle(string $path, array $queryParameters, ?string $cookie, ?string $action = null): ResponseInterface
     {
@@ -233,7 +289,7 @@ final class FrontendCallbackTest extends AbstractFunctionalTestCase
         $redirectRequestService = new RedirectRequestService($siteService, new Features());
         $before = new BeforeAuthenticationHandler($sessionManager, $siteService, new RequestStates(), $redirectRequestService, $this->service($sessionManager));
         $after = new AfterAuthenticationHandler(
-            self::createStub(RegistrationController::class),
+            $this->registrationController ?? self::createStub(RegistrationController::class),
             $sessionManager,
             $siteService,
             new RequestStates(),
@@ -285,7 +341,7 @@ final class FrontendCallbackTest extends AbstractFunctionalTestCase
     }
 
     /**
-     * @param array<string, string> $queryParameters
+     * @param array<string, mixed> $queryParameters
      */
     private function createRequest(string $path, array $queryParameters, ?string $cookie, string $method = 'GET'): ServerRequestInterface
     {

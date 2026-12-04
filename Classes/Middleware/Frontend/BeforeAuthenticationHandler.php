@@ -41,18 +41,16 @@ class BeforeAuthenticationHandler implements MiddlewareInterface
         // TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication->formfield_status
         $loginControllerIsRequested = ($mergedRequestedParameters['logintype'] ?? null) === 'login'
             || $this->requestStates->isCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
-        $registrationControllerIsRequested = ($getParameters['tx_oauth2client']['action'] ?? null) === 'authorize'
-            || ($getParameters['tx_oauth2client']['action'] ?? null) === 'verify';
+        $registrationIsRequested = ($getParameters['tx_oauth2client']['action'] ?? null) === 'authorize';
         $oauth2FlowIsDone = $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_DONE, $request);
 
-        if ($loginControllerIsRequested && $oauth2FlowIsDone && !$registrationControllerIsRequested) {
+        if ($loginControllerIsRequested && $oauth2FlowIsDone && !$registrationIsRequested) {
             // we are here because of a sub-request from AfterAuthenticationHandler
             $request = $this->requestStates->removeCurrentController($request);
             $request = $this->requestStates->removeCurrentAction($request)
                 ->withoutAttribute('oauth2.requestedProvider');
         } elseif (
-            !$registrationControllerIsRequested
-            && $this->oauth2Service->isCallback($getParameters)
+            $this->oauth2Service->isCallback($getParameters)
             && $this->siteService->doesTheRemoteInstanceCallUsBack($request)
         ) {
             // A callback is never an authorization start, whatever else it carries
@@ -60,7 +58,7 @@ class BeforeAuthenticationHandler implements MiddlewareInterface
         } elseif (
             $loginControllerIsRequested
             && !empty($mergedRequestedParameters['oauth2-provider'])
-            && !$registrationControllerIsRequested
+            && !$registrationIsRequested
         ) {
             // we are here because of a login request which should be performed by an oauth2 provider
             $request = $this->requestStates->setCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
@@ -74,20 +72,17 @@ class BeforeAuthenticationHandler implements MiddlewareInterface
                 $originalRequestData,
                 $request
             );
-        } elseif ($registrationControllerIsRequested && !$loginControllerIsRequested) {
+        } elseif ($registrationIsRequested && !$loginControllerIsRequested) {
             $request = $this->requestStates->setCurrentController(RequestStates::CONTROLLER_REGISTRATION, $request);
-            $action = $getParameters['tx_oauth2client']['action'] === 'authorize'
-                ? RequestStates::ACTION_REGISTRATION_AUTHORIZE
-                : RequestStates::ACTION_REGISTRATION_VERIFY;
-            $request = $this->requestStates->setCurrentAction($action, $request);
+            $request = $this->requestStates->setCurrentAction(RequestStates::ACTION_REGISTRATION_AUTHORIZE, $request);
         }
 
         return $handler->handle($request);
     }
 
     /**
-     * Only a callback that matched the session starts the core login; any other ends in
-     * AfterAuthenticationHandler, which sends the user back to where the flow started.
+     * Only a callback that matched the session reaches the core login or the registration; any other
+     * ends in AfterAuthenticationHandler, which sends the user back to where the flow started.
      *
      * @throws SessionNotCreatedException
      */
@@ -97,16 +92,21 @@ class BeforeAuthenticationHandler implements MiddlewareInterface
         $callback = $this->oauth2Service->resolveCallback(
             $request,
             UserScope::Frontend,
-            [AuthorizationPurpose::Login],
+            [AuthorizationPurpose::Login, AuthorizationPurpose::Link],
             $queryParameters
         );
         // TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication->formfield_status
         unset($queryParameters['logintype']);
-        $request = $this->requestStates->setCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
         if ($callback === null) {
+            $request = $this->requestStates->setCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
             $request = $this->requestStates->setCurrentAction(RequestStates::ACTION_CALLBACK_FAILED, $request);
+        } elseif ($callback->authorization->purpose === AuthorizationPurpose::Link) {
+            $request = $this->requestStates->setCurrentController(RequestStates::CONTROLLER_REGISTRATION, $request);
+            $request = $this->requestStates->setCurrentAction(RequestStates::ACTION_REGISTRATION_VERIFY, $request)
+                ->withAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE, $callback);
         } else {
             $queryParameters['logintype'] = 'login';
+            $request = $this->requestStates->setCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
             $request = $this->requestStates->setCurrentAction(RequestStates::ACTION_LOGIN_VERIFY, $request)
                 ->withAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE, $callback);
         }

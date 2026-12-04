@@ -1,7 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { loginToBackend, startBackendOAuth2Login } from './helpers/backend';
 import { startFrontendOAuth2Login } from './helpers/frontend';
-import { mockLoginAndCatchCallback } from './helpers/mockLogin';
+import { mockLogin, mockLoginAndCatchCallback } from './helpers/mockLogin';
 
 /**
  * Providers that match redirect URIs exactly (e.g. AD FS) need a fixed URI without query.
@@ -52,4 +52,16 @@ test.describe('Redirect URIs', () => {
             expectCallbackOf(await mockLoginAndCatchCallback(page, 'fe-linked'), redirectUri!);
         });
     }
+
+    test('the frontend linking sends the frontend login URI without query', async ({ page, baseURL }) => {
+        await startFrontendOAuth2Login(page, '/login', 'mock');
+        await mockLogin(page, 'fe-linked');
+        await page.goto('/account');
+
+        const authorization = await catchAuthorizationRequest(page, () => page.locator('#mock-fe-provider a.btn-success').click());
+
+        const redirectUri = authorization.searchParams.get('redirect_uri');
+        expect(redirectUri).toBe(`${baseURL}/_oauth2`);
+        expectCallbackOf(await mockLoginAndCatchCallback(page, 'fe-linked-second-identity'), redirectUri!);
+    });
 });

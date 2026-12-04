@@ -17,10 +17,12 @@ use TYPO3\CMS\Core\Context\UserAspect;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use TYPO3\CMS\Core\Site\Entity\Site;
 use TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationCallback;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
+use Waldhacker\Oauth2Client\Frontend\RequestStates;
 use Waldhacker\Oauth2Client\Identity\IdentityAlreadyLinkedException;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
-use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -30,18 +32,12 @@ class RegistrationController implements LoggerAwareInterface
 {
     use LoggerAwareTrait;
 
-    private static array $allowedActions = [
-        'authorize',
-        'verify',
-    ];
-
     public function __construct(
         private readonly Oauth2Service $oauth2Service,
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
         private readonly IdentityService $identityService,
         private readonly SessionManager $sessionManager,
         private readonly SiteService $siteService,
-        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly Context $context
     ) {}
@@ -56,27 +52,20 @@ class RegistrationController implements LoggerAwareInterface
 
         $action = $getParameters['tx_oauth2client']['action'] ?? null;
         $providerId = (string)($getParameters['oauth2-provider'] ?? '');
+        $callback = $request->getAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE);
         /** @var UserAspect $frontendUser */
         $frontendUser = $this->context->getAspect('frontend.user');
 
-        if (
-            !$frontendUser->isLoggedIn()
-            || empty($providerId)
-            || !$this->oauth2ProviderManager->hasFrontendProvider($providerId, $request)
-            || !in_array($action, self::$allowedActions, true)
-        ) {
-            $response = $this->responseFactory->createResponse(401, 'OAuth2: Not logged in or invalid data');
-
-            $this->sessionManager->removeSessionData($request);
-            return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
+        if ($frontendUser->isLoggedIn() && $callback instanceof AuthorizationCallback && $callback->authorization->purpose === AuthorizationPurpose::Link) {
+            return $this->verify($callback, $request);
+        }
+        if ($frontendUser->isLoggedIn() && $action === 'authorize' && $this->oauth2ProviderManager->hasFrontendProvider($providerId, $request)) {
+            return $this->authorize($providerId, $request);
         }
 
-        if ($action === 'verify') {
-            $code = (string)($getParameters['code'] ?? '');
-            $state = (string)($getParameters['state'] ?? '');
-            return $this->verify($providerId, $code, $state, $request);
-        }
-        return $this->authorize($providerId, $request);
+        $response = $this->responseFactory->createResponse(401, 'OAuth2: Not logged in or invalid data');
+        $this->sessionManager->removeSessionData($request);
+        return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
     }
 
     /**
@@ -84,9 +73,10 @@ class RegistrationController implements LoggerAwareInterface
      */
     private function authorize(string $providerId, ServerRequestInterface $request): ResponseInterface
     {
-        $authorizationUrl = $this->oauth2Service->buildGetResourceOwnerAuthorizationUrl(
+        $authorizationUrl = $this->oauth2Service->startAuthorization(
             $providerId,
-            $this->buildCallbackUri($providerId, $request),
+            UserScope::Frontend,
+            AuthorizationPurpose::Link,
             $request
         );
         if ($authorizationUrl === null) {
@@ -105,12 +95,9 @@ class RegistrationController implements LoggerAwareInterface
      * @throws SessionNotCreatedException
      * @throws AspectNotFoundException
      */
-    private function verify(
-        string $providerId,
-        string $code,
-        string $state,
-        ServerRequestInterface $request
-    ): ResponseInterface {
+    private function verify(AuthorizationCallback $callback, ServerRequestInterface $request): ResponseInterface
+    {
+        $providerId = $callback->authorization->providerId;
         $originalRequestData = $this->sessionManager->getSessionData(
             SessionManager::SESSION_NAME_ORIGINAL_REQUEST,
             $request
@@ -118,26 +105,18 @@ class RegistrationController implements LoggerAwareInterface
         $warningRedirectUri = is_array($originalRequestData) && is_string($originalRequestData['uri'] ?? null)
             ? $originalRequestData['uri']
             : $this->siteService->getBaseUri();
-        if (empty($code) || empty($state)) {
-            return $this->redirectWithWarning($warningRedirectUri, $request);
-        }
 
         if (!$this->typo3UserIsWithinConfiguredStorage($request)) {
             return $this->redirectWithWarning($warningRedirectUri, $request);
         }
 
-        $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
-            $state,
-            $providerId,
-            $this->buildCallbackUri($providerId, $request),
-            $request
-        );
+        $provider = $this->oauth2Service->buildProviderForCallback($callback->authorization);
         if ($provider === null) {
             return $this->redirectWithWarning($warningRedirectUri, $request);
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
             $provider,
-            $code
+            $callback->code
         );
         if ($accessToken === null) {
             return $this->redirectWithWarning($warningRedirectUri, $request);
@@ -179,11 +158,6 @@ class RegistrationController implements LoggerAwareInterface
 
         $this->sessionManager->removeSessionData($request);
         return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
-    }
-
-    private function buildCallbackUri(string $providerId, ServerRequestInterface $request): string
-    {
-        return $this->callbackUriBuilder->buildFrontendLinkingUri($providerId, $request);
     }
 
     private function redirectWithWarning(string $redirectUri, ServerRequestInterface $request): ResponseInterface
