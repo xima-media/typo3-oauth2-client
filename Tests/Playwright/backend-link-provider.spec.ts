@@ -10,13 +10,22 @@ async function openManageProviders(page: Page): Promise<void> {
     await expect(page.locator('#mock-provider')).toBeVisible();
 }
 
-async function submitVerifyForm(page: Page, providerId: string, code: string, state: string): Promise<void> {
-    await page.evaluate(([provider, code, state]) => {
-        (document.getElementById('oauth2-provider') as HTMLInputElement).value = provider;
-        (document.getElementById('oauth2-code') as HTMLInputElement).value = code;
-        (document.getElementById('oauth2-state') as HTMLInputElement).value = state;
+/**
+ * Start a linking authorization without the popup and return the state it put into the OAuth2 session.
+ */
+async function startLinking(page: Page, providerId: string): Promise<string> {
+    const response = await page.request.get(`/typo3/oauth2/callback/handle?action=authorize&oauth2-provider=${providerId}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(302);
+    return new URL(response.headers()['location']).searchParams.get('state')!;
+}
+
+async function submitVerifyForm(page: Page, parameters: { code?: string, state?: string, error?: string }): Promise<void> {
+    await page.evaluate((values) => {
+        for (const [name, value] of Object.entries(values)) {
+            (document.getElementById(`oauth2-${name}`) as HTMLInputElement).value = value ?? '';
+        }
         (document.getElementById('oauth2-authorize') as HTMLFormElement).submit();
-    }, [providerId, code, state]);
+    }, parameters);
     await page.waitForLoadState();
 }
 
@@ -64,19 +73,26 @@ test.describe('Backend provider linking', () => {
         );
         expect((await authorize('mock-be')).status()).toBe(302);
         expect((await authorize('mock-fe')).status()).toBe(401);
-
-        await submitVerifyForm(page, 'mock-fe', 'any-code', 'any-state');
-        await expect(page.getByText('Error while adding provider.')).toBeVisible();
         await expect(page.locator('#mock-fe-provider')).toHaveCount(0);
     });
 
     test('a verification with an invalid state does not link the provider', async ({ page }) => {
         await loginToBackend(page, 'mock', 'be-linker', 'BE linker');
         await openManageProviders(page);
-        // A real authorization request puts a state into the OAuth2 session
-        await page.request.get('/typo3/oauth2/callback/handle?action=authorize&oauth2-provider=mock-be', { maxRedirects: 0 });
+        await startLinking(page, 'mock-be');
 
-        await submitVerifyForm(page, 'mock-be', 'any-code', 'tampered');
+        await submitVerifyForm(page, { code: 'any-code', state: 'tampered' });
+
+        await expect(page.getByText('Error while adding provider.')).toBeVisible();
+        await expect(page.locator('#mock-be-provider .badge-info')).toBeVisible();
+    });
+
+    test('an error from the provider does not link the provider', async ({ page }) => {
+        await loginToBackend(page, 'mock', 'be-linker', 'BE linker');
+        await openManageProviders(page);
+        const state = await startLinking(page, 'mock-be');
+
+        await submitVerifyForm(page, { state, error: 'access_denied' });
 
         await expect(page.getByText('Error while adding provider.')).toBeVisible();
         await expect(page.locator('#mock-be-provider .badge-info')).toBeVisible();

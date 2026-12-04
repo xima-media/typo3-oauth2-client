@@ -27,6 +27,16 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
                         'issuer' => self::ISSUER,
                         'options' => ['clientId' => 'client', 'clientSecret' => 'secret'],
                     ],
+                    'second' => [
+                        'label' => 'Second',
+                        'scopes' => ['backend'],
+                        'options' => [
+                            'clientId' => 'client',
+                            'urlAuthorize' => 'https://second.example.org/authorize',
+                            'urlAccessToken' => 'https://second.example.org/token',
+                            'urlResourceOwnerDetails' => 'https://second.example.org/userinfo',
+                        ],
+                    ],
                     'manual' => [
                         'label' => 'Manual',
                         'scopes' => ['frontend'],
@@ -67,6 +77,7 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
                 ['languageId' => 0, 'title' => 'English', 'locale' => 'en_US.UTF-8', 'base' => '/'],
                 ['languageId' => 1, 'title' => 'German', 'locale' => 'de_DE.UTF-8', 'base' => '/de/', 'oauth2_callback_slug' => 'sso'],
                 ['languageId' => 2, 'title' => 'Danish', 'locale' => 'da_DK.UTF-8', 'base' => '/da/', 'enabled_oauth2_providers' => 'manual'],
+                ['languageId' => 3, 'title' => 'Danish', 'locale' => 'da_DK.UTF-8', 'base' => '/dk/', 'enabled_oauth2_providers' => 'manual'],
             ],
         ]);
         $siteWriter->write('other', [
@@ -96,13 +107,32 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
         self::assertStringContainsString(self::ISSUER . '.well-known/openid-configuration (OK)', $output);
         self::assertStringContainsString('https://idp.example.org/application/o/token/', $output);
         self::assertStringContainsString('S256', $output);
-        self::assertStringContainsString('https://cms.example.org/typo3/login?loginProvider=1616569531&oauth2-provider=oidc&login_status=login&commandLI=attempt', $output);
-        self::assertStringContainsString('https://cms.example.org/typo3/oauth2/callback/handle?oauth2-provider=oidc&action=callback', $output);
-        self::assertStringContainsString('https://www.example.org/_oauth2?oauth2-provider=oidc&logintype=login', $output);
-        self::assertStringContainsString('https://www.example.org/_oauth2?oauth2-provider=oidc&tx_oauth2client%5Baction%5D=verify', $output);
-        self::assertStringContainsString('https://www.example.org/de/sso?oauth2-provider=oidc&logintype=login', $output);
-        self::assertStringNotContainsString('/da/', $output);
-        self::assertStringNotContainsString('other.example.org', $output);
+        self::assertSame([
+            'https://cms.example.org/typo3/login',
+            'https://cms.example.org/typo3/oauth2/callback/handle',
+            'https://www.example.org/_oauth2',
+            'https://www.example.org/de/sso',
+        ], $this->redirectUris($output));
+    }
+
+    #[Test]
+    public function everyRedirectUriIsPrintedOnceWithTheProvidersThatUseIt(): void
+    {
+        $tester = new CommandTester($this->get(ProviderCheckCommand::class));
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['--base-url' => 'https://cms.example.org']));
+        $output = $tester->getDisplay();
+
+        self::assertSame([
+            'https://cms.example.org/typo3/login',
+            'https://cms.example.org/typo3/oauth2/callback/handle',
+            'https://www.example.org/_oauth2',
+            'https://www.example.org/de/sso',
+            'https://www.example.org/da/_oauth2',
+            'https://www.example.org/dk/_oauth2',
+        ], $this->redirectUris($output));
+        self::assertMatchesRegularExpression('#Backend login +https://cms\.example\.org/typo3/login +oidc, second#', $output);
+        self::assertMatchesRegularExpression('#Frontend login and linking \(main, Danish\) +https://www\.example\.org/da/_oauth2 +manual#', $output);
     }
 
     #[Test]
@@ -113,8 +143,10 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
 
         $tester->execute(['provider' => 'oidc', '--base-url' => 'https://cms.example.org/sub/']);
 
-        self::assertStringContainsString('https://cms.example.org/sub/admin/login?loginProvider=1616569531&oauth2-provider=oidc', $tester->getDisplay());
-        self::assertStringContainsString('https://cms.example.org/sub/admin/oauth2/callback/handle?oauth2-provider=oidc', $tester->getDisplay());
+        self::assertSame(
+            ['https://cms.example.org/sub/admin/login', 'https://cms.example.org/sub/admin/oauth2/callback/handle'],
+            array_slice($this->redirectUris($tester->getDisplay()), 0, 2)
+        );
     }
 
     #[Test]
@@ -125,7 +157,7 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
 
         $tester->execute(['provider' => 'oidc']);
 
-        self::assertStringContainsString(' /admin/login?loginProvider=1616569531&oauth2-provider=oidc', $tester->getDisplay());
+        self::assertMatchesRegularExpression('#Backend login +/admin/login +oidc#', $tester->getDisplay());
         self::assertStringContainsString('--base-url', $tester->getDisplay());
     }
 
@@ -139,7 +171,7 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
 
         self::assertSame(Command::SUCCESS, $result);
         self::assertStringContainsString('https://login.example.org/authorize', $output);
-        self::assertStringContainsString('https://www.example.org/da/_oauth2?oauth2-provider=manual&logintype=login', $output);
+        self::assertSame(['https://www.example.org/da/_oauth2', 'https://www.example.org/dk/_oauth2'], $this->redirectUris($output));
         self::assertStringNotContainsString('/typo3/', $output);
         self::assertStringNotContainsString('Discovery', $output);
     }
@@ -163,5 +195,15 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
         $tester = new CommandTester($this->get(ProviderCheckCommand::class));
 
         self::assertSame(Command::FAILURE, $tester->execute(['provider' => 'unknown']));
+    }
+
+    /**
+     * @return list<string> the absolute URIs of the redirect URI table, in order
+     */
+    private function redirectUris(string $output): array
+    {
+        $table = substr($output, (int)strpos($output, 'Redirect URIs'));
+        preg_match_all('#https?://\S+#', $table, $matches);
+        return $matches[0];
     }
 }

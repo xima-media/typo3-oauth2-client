@@ -13,7 +13,7 @@ At Google
    > :guilabel:`Create credentials` > :guilabel:`OAuth client ID`.
    Configure the consent screen first if Google asks for it.
 #. :guilabel:`Application type`: ``Web application``.
-#. :guilabel:`Authorized redirect URIs`: add the four
+#. :guilabel:`Authorized redirect URIs`: add the three
    :ref:`redirect URIs <configuration-redirect-uris>`.
 #. Copy client ID and client secret.
 

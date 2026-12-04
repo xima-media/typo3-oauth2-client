@@ -22,12 +22,39 @@ test.describe('Backend login', () => {
         await expectBackendLoginFailed(page);
     });
 
-    test('a callback for a provider without backend scope does not log in a linked identity', async ({ page }) => {
+    test('a provider id in the callback is ignored: the provider of the session decides', async ({ page }) => {
         await startBackendOAuth2Login(page, 'mock');
         const callback = await mockLoginAndCatchCallback(page, 'be-linked');
 
         await page.goto(withQueryParameter(callback, 'oauth2-provider', 'mock-fe'));
 
+        await expectBackendLoggedIn(page, 'BE linked');
+    });
+
+    test('a callback in the format of earlier versions logs in', async ({ page }) => {
+        await startBackendOAuth2Login(page, 'mock');
+        const callback = await mockLoginAndCatchCallback(page, 'be-linked');
+        const legacyCallback = new URL(callback.href);
+        for (const [name, value] of Object.entries({ loginProvider: '1616569531', 'oauth2-provider': 'mock', login_status: 'login', commandLI: 'attempt' })) {
+            legacyCallback.searchParams.set(name, value);
+        }
+
+        await page.goto(legacyCallback.href);
+
+        await expectBackendLoggedIn(page, 'BE linked');
+    });
+
+    test('an error from the provider does not log in and discards the OAuth2 session', async ({ page }) => {
+        await startBackendOAuth2Login(page, 'mock');
+        const callback = await mockLoginAndCatchCallback(page, 'be-linked');
+        const errorCallback = new URL(`${callback.origin}${callback.pathname}`);
+        errorCallback.searchParams.set('error', 'access_denied');
+        errorCallback.searchParams.set('state', callback.searchParams.get('state')!);
+
+        await page.goto(errorCallback.href);
+        await expectBackendLoginFailed(page);
+
+        await page.goto(callback.href);
         await expectBackendLoginFailed(page);
     });
 

@@ -18,6 +18,9 @@ use TYPO3\CMS\Core\Session\UserSessionManager;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication;
 
+/**
+ * @internal
+ */
 class SessionManager
 {
     use CookieHeaderTrait;

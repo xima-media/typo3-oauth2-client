@@ -15,6 +15,7 @@ return [
                 'action' => true,
                 'code' => true,
                 'state' => true,
+                'error' => true,
             ],
         ],
         'target' => AuthorizeController::class . '::handleRequest',

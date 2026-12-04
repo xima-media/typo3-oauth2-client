@@ -45,21 +45,20 @@ class AfterAuthenticationHandler implements MiddlewareInterface
      */
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $mergedRequestedParameters = array_replace_recursive(
-            $request->getQueryParams(),
-            is_array($request->getParsedBody()) ? $request->getParsedBody() : []
-        );
+        if ($this->requestStates->isCurrentAction(RequestStates::ACTION_CALLBACK_FAILED, $request)) {
+            return $this->redirectAfterFailedCallback($request);
+        }
 
-        // TYPO3\CMS\Frontend\Authentication\FrontendUserAuthentication->formfield_status
-        $loginControllerIsRequested = ($mergedRequestedParameters['logintype'] ?? null) === 'login'
-            || $this->requestStates->isCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
         $registrationControllerIsRequested = $this->requestStates->isCurrentController(
             RequestStates::CONTROLLER_REGISTRATION,
             $request
         );
         $theRemoteInstanceCallsUsBack = $this->siteService->doesTheRemoteInstanceCallUsBack($request);
 
-        if ($loginControllerIsRequested && $theRemoteInstanceCallsUsBack && !$registrationControllerIsRequested) {
+        if (
+            $this->requestStates->isCurrentController(RequestStates::CONTROLLER_LOGIN, $request)
+            && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_VERIFY, $request)
+        ) {
             $originalRequestData = $this->sessionManager->getSessionData(
                 SessionManager::SESSION_NAME_ORIGINAL_REQUEST,
                 $request
@@ -139,7 +138,7 @@ class AfterAuthenticationHandler implements MiddlewareInterface
 
             return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
         }
-        if ($registrationControllerIsRequested && !$loginControllerIsRequested) {
+        if ($registrationControllerIsRequested) {
             if (
                 $this->requestStates->isCurrentAction(RequestStates::ACTION_REGISTRATION_AUTHORIZE, $request)
                 || (
@@ -153,6 +152,25 @@ class AfterAuthenticationHandler implements MiddlewareInterface
         }
 
         return $handler->handle($request);
+    }
+
+    /**
+     * Back to where the flow started, without replaying a POST: nobody was logged in by this request.
+     *
+     * @throws SessionNotCreatedException
+     */
+    private function redirectAfterFailedCallback(ServerRequestInterface $request): ResponseInterface
+    {
+        $originalRequestData = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_ORIGINAL_REQUEST, $request);
+        $this->sessionManager->removeSessionData($request);
+        $redirectUri = is_array($originalRequestData) && is_string($originalRequestData['uri'] ?? null)
+            ? $this->redirectRequestService->removeOauth2ParametersFromUri($originalRequestData['uri'])
+            : $this->siteService->getBaseUri($request);
+        $response = $this->responseFactory
+            ->createResponse(302, 'OAuth2: The callback was rejected')
+            ->withHeader('location', $redirectUri);
+
+        return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
     }
 
     /**

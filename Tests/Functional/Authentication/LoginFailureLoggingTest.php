@@ -17,10 +17,13 @@ use TYPO3\CMS\Core\Http\ServerRequest;
 use TYPO3\CMS\Core\Site\Entity\Site;
 use Waldhacker\Oauth2Client\Authentication\BackendAuthenticationService;
 use Waldhacker\Oauth2Client\Authentication\FrontendAuthenticationService;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationCallback;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
+use Waldhacker\Oauth2Client\Authorization\PendingAuthorization;
 use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
 use Waldhacker\Oauth2Client\Frontend\RequestStates;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
-use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -51,11 +54,11 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
         parent::tearDown();
     }
 
+    /**
+     * Callback failures before the token request are logged by Oauth2Service::resolveCallback(), see Oauth2ServiceTest.
+     */
     public static function failedLoginDataProvider(): \Generator
     {
-        yield 'provider not configured' => ['unconfigured', 'linked', 'the provider is not configured for the', null];
-        yield 'callback without code' => ['no-code', 'linked', 'the callback has no code or state', null];
-        yield 'state mismatch' => ['state', 'linked', 'the state does not match the session', null];
         yield 'access token request failed' => ['token', 'linked', 'the access token request failed', null];
         yield 'resource owner request failed' => ['owner', 'linked', 'the resource owner request failed', null];
         yield 'unknown identity' => ['', 'unknown', 'is linked to the remote user', 'unknown'];
@@ -117,25 +120,17 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
 
     private function backendService(string $failure, string $remoteId): BackendAuthenticationService
     {
-        $queryParams = [
-            'loginProvider' => Oauth2LoginProvider::PROVIDER_ID,
-            'oauth2-provider' => 'mock',
-            'code' => 'code',
-            'state' => 'state',
-        ];
-        if ($failure === 'no-code') {
-            unset($queryParams['code']);
-        }
+        $authorization = new PendingAuthorization('mock', UserScope::Backend, AuthorizationPurpose::Login, 'https://example.org/typo3/login', 'state');
         $GLOBALS['TYPO3_REQUEST'] = (new ServerRequest('https://example.org/typo3/login'))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE)
-            ->withQueryParams($queryParams);
+            ->withAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE, new AuthorizationCallback($authorization, 'code'))
+            ->withQueryParams(['loginProvider' => Oauth2LoginProvider::PROVIDER_ID, 'code' => 'code', 'state' => 'state']);
 
         $subject = new BackendAuthenticationService(
-            $this->providerManager($failure),
+            $this->providerManager(),
             $this->oauth2Service($failure, $remoteId),
             self::createStub(SessionManager::class),
             new IdentityService($this->get(ConnectionPool::class), $this->identityLogger),
-            self::createStub(CallbackUriBuilder::class),
             $this->get(ResponseFactoryInterface::class),
             $this->eventDispatcher()
         );
@@ -147,13 +142,12 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
 
     private function frontendService(string $failure, string $remoteId): FrontendAuthenticationService
     {
+        $authorization = new PendingAuthorization('mock', UserScope::Frontend, AuthorizationPurpose::Login, 'https://example.org/_oauth2', 'state');
         $request = (new ServerRequest('https://example.org/_oauth2'))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_FE)
             ->withAttribute(RequestStates::CONTROLLER_ATTRIBUTE, RequestStates::CONTROLLER_LOGIN)
             ->withAttribute(RequestStates::ACTION_ATTRIBUTE, RequestStates::ACTION_LOGIN_VERIFY)
-            ->withAttribute('oauth2.requestedProvider', 'mock')
-            ->withAttribute('oauth2.code', $failure === 'no-code' ? '' : 'code')
-            ->withAttribute('oauth2.state', 'state');
+            ->withAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE, new AuthorizationCallback($authorization, 'code'));
         $GLOBALS['TYPO3_REQUEST'] = $request;
 
         $site = new Site('main', 1, [
@@ -166,12 +160,11 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
         $siteService->method('getLanguage')->willReturn($site->getDefaultLanguage());
 
         $subject = new FrontendAuthenticationService(
-            $this->providerManager($failure),
+            $this->providerManager(),
             $this->oauth2Service($failure, $remoteId),
             self::createStub(SessionManager::class),
             new IdentityService($this->get(ConnectionPool::class), $this->identityLogger),
             $siteService,
-            self::createStub(CallbackUriBuilder::class),
             new RequestStates(),
             $this->get(ResponseFactoryInterface::class),
             $this->eventDispatcher()
@@ -181,19 +174,18 @@ final class LoginFailureLoggingTest extends AbstractFunctionalTestCase
         return $subject;
     }
 
-    private function providerManager(string $failure): Oauth2ProviderManager
+    private function providerManager(): Oauth2ProviderManager
     {
         $providerManager = self::createStub(Oauth2ProviderManager::class);
-        $providerManager->method('hasBackendProvider')->willReturn($failure !== 'unconfigured');
-        $providerManager->method('hasFrontendProvider')->willReturn($failure !== 'unconfigured');
+        $providerManager->method('hasBackendProvider')->willReturn(true);
+        $providerManager->method('hasFrontendProvider')->willReturn(true);
         return $providerManager;
     }
 
     private function oauth2Service(string $failure, string $remoteId): Oauth2Service
     {
         $oauth2Service = self::createStub(Oauth2Service::class);
-        $oauth2Service->method('buildGetResourceOwnerProvider')
-            ->willReturn($failure === 'state' ? null : self::createStub(AbstractProvider::class));
+        $oauth2Service->method('buildProviderForCallback')->willReturn(self::createStub(AbstractProvider::class));
         $oauth2Service->method('buildGetResourceOwnerAccessToken')
             ->willReturn($failure === 'token' ? null : new AccessToken(['access_token' => 'secret-token']));
         $oauth2Service->method('getResourceOwner')

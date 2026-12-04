@@ -16,7 +16,7 @@ At Keycloak
    :guilabel:`Create client` with client type ``OpenID Connect``.
 #. Enable :guilabel:`Client authentication` and the
    :guilabel:`Standard flow`.
-#. :guilabel:`Valid redirect URIs`: add the four
+#. :guilabel:`Valid redirect URIs`: add the three
    :ref:`redirect URIs <configuration-redirect-uris>`. Keycloak also accepts a
    wildcard at the end, for example ``https://example.com/*``.
 #. Copy the client ID and, from the :guilabel:`Credentials` tab, the client

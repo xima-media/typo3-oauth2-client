@@ -14,7 +14,7 @@ At GitLab
 
 #. :guilabel:`User settings` > :guilabel:`Applications` (or a group or admin
    application) > :guilabel:`Add new application`.
-#. :guilabel:`Redirect URI`: add the four
+#. :guilabel:`Redirect URI`: add the three
    :ref:`redirect URIs <configuration-redirect-uris>`, one per line.
 #. Keep :guilabel:`Confidential` checked and select the scope ``read_user``.
 #. Copy :guilabel:`Application ID` and :guilabel:`Secret`.

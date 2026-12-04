@@ -14,11 +14,13 @@ use TYPO3\CMS\Core\Authentication\AbstractAuthenticationService;
 use TYPO3\CMS\Core\Http\ImmediateResponseException;
 use TYPO3\CMS\Core\Http\ServerRequestFactory;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationCallback;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
 use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
 use Waldhacker\Oauth2Client\Events\BackendUserLookupEvent;
+use Waldhacker\Oauth2Client\Frontend\RequestStates;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
-use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -33,7 +35,6 @@ class BackendAuthenticationService extends AbstractAuthenticationService
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
         private readonly IdentityService $identityService,
-        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
     ) {}
@@ -60,23 +61,16 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             return null;
         }
 
-        $code = (string)($getParameters['code'] ?? '');
-        $state = (string)($getParameters['state'] ?? '');
+        $callback = $request->getAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE);
+        if ($callback instanceof AuthorizationCallback) {
+            $this->action = 'verify';
+            return $this->verify($callback, $request);
+        }
+
         $providerIdFromPost = (string)($postParameters['oauth2-provider'] ?? '');
-        $providerIdFromGet = (string)($getParameters['oauth2-provider'] ?? '');
-
-        $this->action = !empty($providerIdFromPost) && empty($code) && empty($state)
-            ? 'authorize'
-            : (!empty($providerIdFromGet) && !empty($code) && !empty($state) ? 'verify' : 'invalid');
-
-        if ($this->action === 'authorize') {
+        if ($providerIdFromPost !== '') {
+            $this->action = 'authorize';
             $this->authorize($providerIdFromPost, $request);
-        }
-        if ($this->action === 'verify') {
-            return $this->verify($providerIdFromGet, $code, $state, $request);
-        }
-        if ($this->action === 'invalid' && $providerIdFromGet !== '') {
-            $this->logLoginFailure('the callback has no code or state', $providerIdFromGet);
         }
 
         $this->sessionManager->removeSessionData($request);
@@ -117,9 +111,10 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             return;
         }
 
-        $authorizationUrl = $this->oauth2Service->buildGetResourceOwnerAuthorizationUrl(
+        $authorizationUrl = $this->oauth2Service->startAuthorization(
             $providerId,
-            $this->buildCallbackUri($providerId),
+            UserScope::Backend,
+            AuthorizationPurpose::Login,
             $request
         );
         if ($authorizationUrl === null) {
@@ -132,36 +127,18 @@ class BackendAuthenticationService extends AbstractAuthenticationService
     }
 
     /**
-     * @throws RouteNotFoundException
-     * @throws SessionNotCreatedException
      * @throws Exception
      */
-    private function verify(string $providerId, string $code, string $state, ServerRequestInterface $request): ?array
+    private function verify(AuthorizationCallback $callback, ServerRequestInterface $request): ?array
     {
-        if (
-            empty($providerId)
-            || empty($code)
-            || empty($state)
-            || !$this->oauth2ProviderManager->hasBackendProvider($providerId)
-        ) {
-            $this->logLoginFailure('the provider is not configured for the backend', $providerId);
-            $this->sessionManager->removeSessionData($request);
-            return null;
-        }
-
-        $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
-            $state,
-            $providerId,
-            $this->buildCallbackUri($providerId),
-            $request
-        );
+        $providerId = $callback->authorization->providerId;
+        $provider = $this->oauth2Service->buildProviderForCallback($callback->authorization);
         if ($provider === null) {
-            $this->logLoginFailure('the state does not match the session', $providerId);
             return null;
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
             $provider,
-            $code
+            $callback->code
         );
         if ($accessToken === null) {
             $this->logLoginFailure('the access token request failed', $providerId);
@@ -202,14 +179,6 @@ class BackendAuthenticationService extends AbstractAuthenticationService
             'provider' => $providerId,
             'remoteId' => $remoteId,
         ]);
-    }
-
-    /**
-     * @throws RouteNotFoundException
-     */
-    private function buildCallbackUri(string $providerId): string
-    {
-        return $this->callbackUriBuilder->buildBackendLoginUri($providerId);
     }
 
     private function getRequest(): ServerRequestInterface

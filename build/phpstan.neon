@@ -8,6 +8,6 @@ parameters:
 		- identifier: missingType.iterableValue
 	typo3:
 		requestGetAttributeMapping:
-			oauth2.code: mixed
+			oauth2.authorization: mixed
 			oauth2.requestedProvider: mixed
-			oauth2.state: mixed
+			route: mixed

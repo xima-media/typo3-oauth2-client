@@ -74,9 +74,41 @@ Existing provider configurations keep working. New and changed:
    collaborator keep their own client.
 *  ``vendor/bin/typo3 oauth2:provider:check`` :ref:`checks a provider
    <configuration-check>` and prints its redirect URIs.
-*  Code that calls ``Oauth2Service::buildGetResourceOwnerAuthorizationUrl()``
-   gets ``null`` when the discovery document of an issuer provider is unusable;
-   ``Oauth2ProviderManager::createProvider()`` throws a
-   ``DiscoveryException`` then.
+*  ``Oauth2ProviderManager::createProvider()`` throws a ``DiscoveryException``
+   when the discovery document of an issuer provider is unusable.
+
+.. _upgrade-redirect-uris:
+
+Redirect URIs
+=============
+
+**Every provider needs new redirect URIs.** 5.0 sends fixed URIs without a
+query string (:ref:`configuration-redirect-uris`): ``/typo3/login``,
+``/typo3/oauth2/callback/handle`` and ``<language base>/<callback slug>``,
+the same for every provider. Providers that compare redirect URIs exactly,
+like AD FS, accept them; the URIs of 4.x carried the provider in the query.
+
+Roll out without failed logins:
+
+#. Before the update, print the new URIs for each environment:
+   ``vendor/bin/typo3 oauth2:provider:check --base-url=https://<backend host>``
+   (on 4.x, derive them from :ref:`configuration-redirect-uris`).
+#. **Add** them to every client at the provider. Keep the old ones.
+#. Deploy 5.0. From now on only the new URIs are sent. Callbacks in the old
+   format still work; a login that was started before the deploy fails once
+   and the user retries.
+#. Test backend login, backend linking, frontend login in every language and
+   frontend linking.
+#. Remove the old URIs at the provider.
+
+The backend linking URI is needed only if backend users link providers in
+their user settings. Frontend linking uses the frontend login URI. The
+:ref:`callback slug <configuration-frontend>` may be the slug of the felogin
+page. A rejected frontend callback or an error from the provider sends the
+user back to the page the login or linking started on, as before, but no
+longer repeats a form submission of that page.
+
+On TYPO3 13.4 the backend still needs ``cookieSameSite = 'lax'``
+(:ref:`configuration-backend`).
 
 See the :ref:`changelog <changelog>` for all changes.

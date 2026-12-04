@@ -81,14 +81,15 @@ Backend login
    autonumber
 
    "TYPO3 Backend" -> "BackendAuthenticationService": Request OAuth2 login
-   "BackendAuthenticationService" -> "BackendAuthenticationService": Generate / set state (session)
+   "BackendAuthenticationService" -> "BackendAuthenticationService": Store the pending authorization\n(provider, state, PKCE, redirect URI) in the session
    "BackendAuthenticationService" -> "OAuth2 Provider": Authentication request (redirect)
    note left of "OAuth2 Provider"
        User enters their provider credentials
        and grants access.
    end note
-   "OAuth2 Provider" -> "BackendAuthenticationService": Redirect to callback URL\nwith code & state
-   "BackendAuthenticationService" -> "BackendAuthenticationService": Validate state (session)
+   "OAuth2 Provider" -> "Backend middleware": Redirect to /typo3/login\nwith code & state
+   "Backend middleware" -> "Backend middleware": Match the state with the pending\nauthorization (session, used once)
+   "Backend middleware" -> "BackendAuthenticationService": Start the core login
    "BackendAuthenticationService" -> "OAuth2 Provider": Fetch access token by code
    "BackendAuthenticationService" -> "OAuth2 Provider": Fetch resource owner by access token
    "BackendAuthenticationService" -> "BackendAuthenticationService": Look up identity\n(provider ID & resource owner ID)
@@ -105,7 +106,7 @@ Backend linking
    autonumber
 
    "TYPO3 Backend" -> "AuthorizeController (popup)": "Manage OAuth2 providers" opens a popup
-   "AuthorizeController (popup)" -> "AuthorizeController (popup)": Generate / set state (session)
+   "AuthorizeController (popup)" -> "AuthorizeController (popup)": Store the pending authorization (session)
    "AuthorizeController (popup)" -> "OAuth2 Provider": Authorization request (redirect)
    note left of "OAuth2 Provider"
        User enters their provider credentials
@@ -113,7 +114,7 @@ Backend linking
    end note
    "OAuth2 Provider" -> "AuthorizeController (popup)": Redirect to callback URL\nwith code & state
    "AuthorizeController (popup)" -> "VerifyController": Post code & state to the opener
-   "VerifyController" -> "VerifyController": Validate state (session)
+   "VerifyController" -> "VerifyController": Match the state with the pending\nauthorization (session, used once)
    "VerifyController" -> "OAuth2 Provider": Fetch access token by code
    "VerifyController" -> "OAuth2 Provider": Fetch resource owner by access token
    "VerifyController" -> "VerifyController": Store identity\n(provider ID, resource owner ID, TYPO3 user)

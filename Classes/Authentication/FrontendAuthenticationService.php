@@ -14,12 +14,13 @@ use TYPO3\CMS\Core\Http\ImmediateResponseException;
 use TYPO3\CMS\Core\Http\ServerRequestFactory;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use TYPO3\CMS\Core\Site\Entity\Site;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationCallback;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
 use Waldhacker\Oauth2Client\Events\FrontendUserLookupEvent;
 use Waldhacker\Oauth2Client\Exception\MissingConfigurationException;
 use Waldhacker\Oauth2Client\Frontend\RequestStates;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
-use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Service\SiteService;
@@ -36,7 +37,6 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
         private readonly SessionManager $sessionManager,
         private readonly IdentityService $identityService,
         private readonly SiteService $siteService,
-        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly RequestStates $requestStates,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
@@ -53,25 +53,22 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
     {
         $request = $this->getRequest();
         $providerId = (string)$request->getAttribute('oauth2.requestedProvider', '');
+        $callback = $request->getAttribute(RequestStates::AUTHORIZATION_ATTRIBUTE);
         $isLoginController = $this->requestStates->isCurrentController(RequestStates::CONTROLLER_LOGIN, $request);
 
-        $this->action = $isLoginController
-            && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_AUTHORIZE, $request)
-            ? 'authorize'
-            : (
-                $isLoginController
-                && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_VERIFY, $request)
-                ? 'verify'
-                : 'invalid'
-            );
+        $this->action = match (true) {
+            $isLoginController && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_AUTHORIZE, $request) => 'authorize',
+            $isLoginController
+                && $callback instanceof AuthorizationCallback
+                && $callback->authorization->purpose === AuthorizationPurpose::Login => 'verify',
+            default => 'invalid',
+        };
 
         if ($this->action === 'authorize') {
             $this->authorize($providerId, $request);
         }
-        if ($this->action === 'verify') {
-            $code = (string)$request->getAttribute('oauth2.code', '');
-            $state = (string)$request->getAttribute('oauth2.state', '');
-            return $this->verify($providerId, $code, $state, $request);
+        if ($callback instanceof AuthorizationCallback && $this->action === 'verify') {
+            return $this->verify($callback, $request);
         }
 
         return null;
@@ -110,9 +107,10 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             return;
         }
 
-        $authorizationUrl = $this->oauth2Service->buildGetResourceOwnerAuthorizationUrl(
+        $authorizationUrl = $this->oauth2Service->startAuthorization(
             $providerId,
-            $this->buildCallbackUri($providerId, $request),
+            UserScope::Frontend,
+            AuthorizationPurpose::Login,
             $request
         );
         if ($authorizationUrl === null) {
@@ -128,32 +126,17 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
     /**
      * @throws MissingConfigurationException
      * @throws Exception
-     * @throws SessionNotCreatedException
      */
-    private function verify(string $providerId, string $code, string $state, ServerRequestInterface $request): ?array
+    private function verify(AuthorizationCallback $callback, ServerRequestInterface $request): ?array
     {
-        if (empty($providerId) || !$this->oauth2ProviderManager->hasFrontendProvider($providerId)) {
-            $this->logLoginFailure('the provider is not configured for the frontend', $providerId);
-            return null;
-        }
-        if (empty($code) || empty($state)) {
-            $this->logLoginFailure('the callback has no code or state', $providerId);
-            return null;
-        }
-
-        $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
-            $state,
-            $providerId,
-            $this->buildCallbackUri($providerId, $request),
-            $request
-        );
+        $providerId = $callback->authorization->providerId;
+        $provider = $this->oauth2Service->buildProviderForCallback($callback->authorization);
         if ($provider === null) {
-            $this->logLoginFailure('the state does not match the session', $providerId);
             return null;
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
             $provider,
-            $code
+            $callback->code
         );
         if ($accessToken === null) {
             $this->logLoginFailure('the access token request failed', $providerId);
@@ -218,11 +201,6 @@ class FrontendAuthenticationService extends AbstractAuthenticationService
             'provider' => $providerId,
             'remoteId' => $remoteId,
         ]);
-    }
-
-    private function buildCallbackUri(string $providerId, ServerRequestInterface $request): string
-    {
-        return $this->callbackUriBuilder->buildFrontendLoginUri($providerId, $request);
     }
 
     private function getRequest(): ServerRequestInterface

@@ -16,10 +16,8 @@ At Microsoft Entra
    :guilabel:`New registration`.
 
    *  :guilabel:`Supported account types`: accounts in this organizational
-      directory only (or any organizational directory). Registrations that
-      also allow personal Microsoft accounts reject redirect URIs with a query
-      string, which TYPO3 needs.
-   *  :guilabel:`Redirect URI`: platform :guilabel:`Web`, add the four
+      directory only (or any organizational directory).
+   *  :guilabel:`Redirect URI`: platform :guilabel:`Web`, add the three
       :ref:`redirect URIs <configuration-redirect-uris>` (more under
       :guilabel:`Authentication` after the registration). Entra requires
       ``https`` and allows at most 256 characters per URI.
