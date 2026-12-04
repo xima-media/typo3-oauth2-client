@@ -1,6 +1,13 @@
 # Changelog
 
 
+## 4.0.7 (2026-12-04)
+
+### Security
+
+* Keep the core request token check for password logins. Only OAuth2 callbacks that match the state of the current session and frontend OAuth2 login starts without credentials skip it. Custom password login forms must send the core `__RequestToken`, as the core login forms do.
+
+
 ## 4.0.0 (2025-02-12)
 
 ### Tasks
