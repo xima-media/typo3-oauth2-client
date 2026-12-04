@@ -21,6 +21,7 @@ namespace Waldhacker\Oauth2Client\Events\Listener;
 use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Core\Authentication\Event\BeforeRequestTokenProcessedEvent;
 use TYPO3\CMS\Core\Security\RequestToken;
+use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
 use Waldhacker\Oauth2Client\Frontend\RequestStates;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -54,7 +55,9 @@ class GenerateRequestTokenListener
     private function isCallbackOfThisSession(ServerRequestInterface $request): bool
     {
         $queryParameters = $request->getQueryParams();
-        if (!isset($queryParameters['state']) && !isset($queryParameters['code'])) {
+        $isCallback = ($queryParameters['loginProvider'] ?? null) === Oauth2LoginProvider::PROVIDER_ID
+            || $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_VERIFY, $request);
+        if (!$isCallback || (!isset($queryParameters['state']) && !isset($queryParameters['code']))) {
             return false;
         }
 
