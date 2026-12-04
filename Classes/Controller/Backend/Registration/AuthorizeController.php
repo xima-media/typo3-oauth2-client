@@ -18,7 +18,8 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Utility\PathUtility;
 use TYPO3\CMS\Core\View\ViewFactoryData;
 use TYPO3\CMS\Core\View\ViewFactoryInterface;
-use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
+use Waldhacker\Oauth2Client\Identity\UserScope;
 use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
@@ -27,16 +28,10 @@ class AuthorizeController implements LoggerAwareInterface
 {
     use LoggerAwareTrait;
 
-    private static array $allowedActions = [
-        'authorize',
-        'callback',
-    ];
-
     public function __construct(
         private readonly Oauth2ProviderManager $oauth2ProviderManager,
         private readonly Oauth2Service $oauth2Service,
         private readonly SessionManager $sessionManager,
-        private readonly CallbackUriBuilder $callbackUriBuilder,
         private readonly ResponseFactoryInterface $responseFactory,
         private readonly Context $context,
         private readonly ViewFactoryInterface $viewFactory,
@@ -55,22 +50,17 @@ class AuthorizeController implements LoggerAwareInterface
         /** @var UserAspect $backendUser */
         $backendUser = $this->context->getAspect('backend.user');
 
-        if (
-            !$backendUser->isLoggedIn()
-            || empty($providerId)
-            || !$this->oauth2ProviderManager->hasBackendProvider($providerId)
-            || !in_array($action, self::$allowedActions, true)
-        ) {
-            $response = $this->responseFactory->createResponse(401);
-
-            $this->sessionManager->removeSessionData($request);
-            return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
+        if ($backendUser->isLoggedIn() && $action === 'authorize' && $this->oauth2ProviderManager->hasBackendProvider($providerId)) {
+            return $this->authorize($providerId, $request);
         }
-
-        if ($action === 'callback') {
+        // The popup relays the callback to the user settings, which verify it against the session
+        if ($backendUser->isLoggedIn() && $action !== 'authorize' && $this->oauth2Service->isCallback($getParameters)) {
             return $this->callback();
         }
-        return $this->authorize($providerId, $request);
+
+        $response = $this->responseFactory->createResponse(401);
+        $this->sessionManager->removeSessionData($request);
+        return $this->sessionManager->appendRemoveOAuth2CookieToResponse($response, $request);
     }
 
     /**
@@ -79,11 +69,10 @@ class AuthorizeController implements LoggerAwareInterface
      */
     private function authorize(string $providerId, ServerRequestInterface $request): ResponseInterface
     {
-        $callbackUrl = $this->callbackUriBuilder->buildBackendLinkingUri($providerId);
-
-        $authorizationUrl = $this->oauth2Service->buildGetResourceOwnerAuthorizationUrl(
+        $authorizationUrl = $this->oauth2Service->startAuthorization(
             $providerId,
-            $callbackUrl,
+            UserScope::Backend,
+            AuthorizationPurpose::Link,
             $request
         );
         if ($authorizationUrl === null) {

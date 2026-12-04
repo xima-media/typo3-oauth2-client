@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { startBackendOAuth2Login } from './helpers/backend';
+import { loginToBackend, startBackendOAuth2Login } from './helpers/backend';
 import { mockLoginAndCatchCallback } from './helpers/mockLogin';
 
 /**
@@ -23,5 +23,21 @@ test.describe('Redirect URIs', () => {
         const redirectUri = authorization.searchParams.get('redirect_uri');
         expect(redirectUri).toBe(`${baseURL}/typo3/login`);
         expectCallbackOf(await mockLoginAndCatchCallback(page, 'be-linked'), redirectUri!);
+    });
+
+    test('the backend linking sends the backend linking URI without query', async ({ page, baseURL }) => {
+        await loginToBackend(page, 'mock', 'be-linker', 'BE linker');
+        const setupModuleHref = await page.locator('a[href*="/module/user/setup"]').first().getAttribute('href');
+        await page.goto(setupModuleHref!);
+        await page.goto((await page.locator('a[href*="/oauth2/manage/providers"]').getAttribute('href'))!);
+
+        const popupPromise = page.waitForEvent('popup');
+        await page.locator('#mock-be-provider button[data-oauth2-provider]').click();
+        const popup = await popupPromise;
+        await popup.waitForURL(/\/default\/authorize\?/);
+
+        const redirectUri = new URL(popup.url()).searchParams.get('redirect_uri');
+        expect(redirectUri).toBe(`${baseURL}/typo3/oauth2/callback/handle`);
+        expectCallbackOf(await mockLoginAndCatchCallback(popup, 'be-linker-second-identity'), redirectUri!);
     });
 });

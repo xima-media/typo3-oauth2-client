@@ -22,11 +22,10 @@ use TYPO3\CMS\Core\Messaging\FlashMessageService;
 use TYPO3\CMS\Core\Session\Backend\Exception\SessionNotCreatedException;
 use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
+use Waldhacker\Oauth2Client\Authorization\AuthorizationPurpose;
 use Waldhacker\Oauth2Client\Identity\IdentityAlreadyLinkedException;
 use Waldhacker\Oauth2Client\Identity\IdentityService;
 use Waldhacker\Oauth2Client\Identity\UserScope;
-use Waldhacker\Oauth2Client\Service\CallbackUriBuilder;
-use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
 use Waldhacker\Oauth2Client\Service\Oauth2Service;
 use Waldhacker\Oauth2Client\Session\SessionManager;
 
@@ -37,9 +36,7 @@ readonly class VerifyController
         private IdentityService $identityService,
         private SessionManager $sessionManager,
         private UriBuilder $uriBuilder,
-        private CallbackUriBuilder $callbackUriBuilder,
         private ResponseFactoryInterface $responseFactory,
-        private Oauth2ProviderManager $oauth2ProviderManager,
         private Context $context,
         private LoggerInterface $logger,
     ) {}
@@ -56,36 +53,28 @@ readonly class VerifyController
         if (empty($postParameters)) {
             return $this->redirectWithWarning($request);
         }
-        $providerId = (string)($postParameters['oauth2-provider'] ?? '');
-        $code = (string)($postParameters['oauth2-code'] ?? '');
-        $state = (string)($postParameters['oauth2-state'] ?? '');
         /** @var UserAspect $backendUser */
         $backendUser = $this->context->getAspect('backend.user');
-
-        if (
-            !$backendUser->isLoggedIn()
-            || empty($providerId)
-            || empty($code)
-            || empty($state)
-            || !$this->oauth2ProviderManager->hasBackendProvider($providerId)
-        ) {
+        if (!$backendUser->isLoggedIn()) {
             return $this->redirectWithWarning($request);
         }
 
-        $callbackUrl = $this->callbackUriBuilder->buildBackendLinkingUri($providerId);
-
-        $provider = $this->oauth2Service->buildGetResourceOwnerProvider(
-            $state,
-            $providerId,
-            $callbackUrl,
-            $request
-        );
+        $callback = $this->oauth2Service->resolveCallback($request, UserScope::Backend, [AuthorizationPurpose::Link], [
+            'code' => $postParameters['oauth2-code'] ?? null,
+            'state' => $postParameters['oauth2-state'] ?? null,
+            'error' => $postParameters['oauth2-error'] ?? null,
+        ]);
+        if ($callback === null) {
+            return $this->redirectWithWarning($request);
+        }
+        $providerId = $callback->authorization->providerId;
+        $provider = $this->oauth2Service->buildProviderForCallback($callback->authorization);
         if ($provider === null) {
             return $this->redirectWithWarning($request);
         }
         $accessToken = $this->oauth2Service->buildGetResourceOwnerAccessToken(
             $provider,
-            $code
+            $callback->code
         );
         if ($accessToken === null) {
             return $this->redirectWithWarning($request);

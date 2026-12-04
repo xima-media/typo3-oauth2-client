@@ -121,7 +121,7 @@ class Oauth2Service
             $this->logCallbackFailure($scope, $purpose, 'the provider is not configured for the ' . $scope->value, $providerId);
             return null;
         }
-        if (isset($parameters['error'])) {
+        if (($parameters['error'] ?? '') !== '') {
             $this->logCallbackFailure($scope, $purpose, 'the provider returned an error', $providerId, LogLevel::WARNING, [
                 'error' => $this->sanitizeErrorParameter($parameters['error'], 100),
                 'errorDescription' => $this->sanitizeErrorParameter($parameters['error_description'] ?? '', 200),

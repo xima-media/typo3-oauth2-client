@@ -35,8 +35,8 @@ const receiveMessage = event => {
   }
   const {data} = event;
   const urlParams = new URLSearchParams(data);
-  document.getElementById('oauth2-code').value = urlParams.get('code')
-  document.getElementById('oauth2-state').value = urlParams.get('state')
-  document.getElementById('oauth2-provider').value = urlParams.get('oauth2-provider')
+  document.getElementById('oauth2-code').value = urlParams.get('code') ?? ''
+  document.getElementById('oauth2-state').value = urlParams.get('state') ?? ''
+  document.getElementById('oauth2-error').value = urlParams.get('error') ?? ''
   document.getElementById('oauth2-authorize').submit();
 };
