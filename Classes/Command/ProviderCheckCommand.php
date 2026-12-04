@@ -74,14 +74,17 @@ class ProviderCheckCommand extends Command
 
         $result = Command::SUCCESS;
         $redirectUris = [];
+        $hasBackendRedirectUris = false;
         foreach ($providers as $provider) {
             if (!$this->checkProvider($provider, $io)) {
                 $result = Command::FAILURE;
             }
             foreach ($this->buildRedirectUris($provider, $baseUrl) as [$usedFor, $redirectUri]) {
-                $redirectUris[$usedFor] ??= [$usedFor, $redirectUri, []];
-                $redirectUris[$usedFor][2][] = $provider->getIdentifier();
+                // Two site languages may share a title, never a redirect URI
+                $redirectUris[$redirectUri] ??= [$usedFor, $redirectUri, []];
+                $redirectUris[$redirectUri][2][] = $provider->getIdentifier();
             }
+            $hasBackendRedirectUris = $hasBackendRedirectUris || $provider->hasScope(Oauth2ProviderManager::SCOPE_BACKEND);
         }
 
         $io->section('Redirect URIs');
@@ -93,7 +96,7 @@ class ProviderCheckCommand extends Command
                 array_values($redirectUris)
             ));
         }
-        if ($baseUrl === null && isset($redirectUris['Backend login'])) {
+        if ($baseUrl === null && $hasBackendRedirectUris) {
             $io->note('Backend redirect URIs are relative: add --base-url=https://<backend host> for absolute ones.');
         }
         return $result;
@@ -143,6 +146,7 @@ class ProviderCheckCommand extends Command
     private function buildRedirectUris(ProviderConfiguration $provider, ?string $baseUrl): array
     {
         $redirectUris = [];
+        $hasBackendRedirectUris = false;
         if ($provider->hasScope(Oauth2ProviderManager::SCOPE_BACKEND)) {
             $redirectUris = $this->buildBackendRedirectUris($baseUrl);
         }

@@ -77,6 +77,7 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
                 ['languageId' => 0, 'title' => 'English', 'locale' => 'en_US.UTF-8', 'base' => '/'],
                 ['languageId' => 1, 'title' => 'German', 'locale' => 'de_DE.UTF-8', 'base' => '/de/', 'oauth2_callback_slug' => 'sso'],
                 ['languageId' => 2, 'title' => 'Danish', 'locale' => 'da_DK.UTF-8', 'base' => '/da/', 'enabled_oauth2_providers' => 'manual'],
+                ['languageId' => 3, 'title' => 'Danish', 'locale' => 'da_DK.UTF-8', 'base' => '/dk/', 'enabled_oauth2_providers' => 'manual'],
             ],
         ]);
         $siteWriter->write('other', [
@@ -128,6 +129,7 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
             'https://www.example.org/_oauth2',
             'https://www.example.org/de/sso',
             'https://www.example.org/da/_oauth2',
+            'https://www.example.org/dk/_oauth2',
         ], $this->redirectUris($output));
         self::assertMatchesRegularExpression('#Backend login +https://cms\.example\.org/typo3/login +oidc, second#', $output);
         self::assertMatchesRegularExpression('#Frontend login and linking \(main, Danish\) +https://www\.example\.org/da/_oauth2 +manual#', $output);
@@ -169,7 +171,7 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
 
         self::assertSame(Command::SUCCESS, $result);
         self::assertStringContainsString('https://login.example.org/authorize', $output);
-        self::assertSame(['https://www.example.org/da/_oauth2'], $this->redirectUris($output));
+        self::assertSame(['https://www.example.org/da/_oauth2', 'https://www.example.org/dk/_oauth2'], $this->redirectUris($output));
         self::assertStringNotContainsString('/typo3/', $output);
         self::assertStringNotContainsString('Discovery', $output);
     }
