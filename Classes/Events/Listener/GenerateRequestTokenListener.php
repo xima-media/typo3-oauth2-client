@@ -18,74 +18,77 @@ declare(strict_types=1);
 
 namespace Waldhacker\Oauth2Client\Events\Listener;
 
-use DateInterval;
-use DateMalformedIntervalStringException;
+use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Core\Authentication\Event\BeforeRequestTokenProcessedEvent;
-use TYPO3\CMS\Core\Context\Context;
-use TYPO3\CMS\Core\Context\DateTimeAspect;
-use TYPO3\CMS\Core\Context\Exception\AspectNotFoundException;
 use TYPO3\CMS\Core\Security\RequestToken;
 use Waldhacker\Oauth2Client\Backend\LoginProvider\Oauth2LoginProvider;
+use Waldhacker\Oauth2Client\Frontend\RequestStates;
+use Waldhacker\Oauth2Client\Service\Oauth2ProviderManager;
+use Waldhacker\Oauth2Client\Session\SessionManager;
 
+/**
+ * OAuth2 callbacks and frontend login links cannot carry the core request token.
+ * Every other login, password logins in particular, keeps the core check.
+ */
 class GenerateRequestTokenListener
 {
-    public function __construct(protected readonly Context $context)
+    public function __construct(
+        private readonly SessionManager $sessionManager,
+        private readonly Oauth2ProviderManager $oauth2ProviderManager,
+        private readonly RequestStates $requestStates,
+    ) {
+    }
+
+    public function __invoke(BeforeRequestTokenProcessedEvent $event): void
     {
+        $request = $event->getRequest();
+        if (!$this->isCallbackOfThisSession($request) && !$this->isFrontendAuthorizationStart($request)) {
+            return;
+        }
+
+        $event->setRequestToken(RequestToken::create('core/user-auth/' . strtolower($event->getUser()->loginType)));
     }
 
     /**
-     * @throws AspectNotFoundException
-     * @throws DateMalformedIntervalStringException
+     * Only the browser that started the authorization holds its state in the OAuth2 session.
      */
-    public function __invoke(BeforeRequestTokenProcessedEvent $event): void
+    private function isCallbackOfThisSession(ServerRequestInterface $request): bool
     {
-        // todo
-        // wenn oauth cookie => get time from token from cookie
-        // wenn request within 5 sec => generate and set token
-
-        $user = $event->getUser();
-        $requestToken = RequestToken::create('core/user-auth/' . strtolower($user->loginType));
-        $event->setRequestToken($requestToken);
-
-        $request = $event->getRequest();
-
-        $getParameters = $request->getQueryParams();
-        $postParameters = is_array($request->getParsedBody()) ? $request->getParsedBody() : [];
-
-        $loginProvider = $getParameters['loginProvider'] ?? null;
-        if ($loginProvider !== Oauth2LoginProvider::PROVIDER_ID) {
-            return;
+        $queryParameters = $request->getQueryParams();
+        $isCallback = ($queryParameters['loginProvider'] ?? null) === Oauth2LoginProvider::PROVIDER_ID
+            || $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_VERIFY, $request);
+        if (!$isCallback || (!isset($queryParameters['state']) && !isset($queryParameters['code']))) {
+            return false;
         }
 
-        $code = (string)($getParameters['code'] ?? '');
-        $state = (string)($getParameters['state'] ?? '');
-        $providerIdFromPost = (string)($postParameters['oauth2-provider'] ?? '');
-        $providerIdFromGet = (string)($getParameters['oauth2-provider'] ?? '');
-
-        $action = !empty($providerIdFromPost) && empty($code) && empty($state)
-            ? 'authorize'
-            : (!empty($providerIdFromGet) && !empty($code) && !empty($state) ? 'verify' : 'invalid');
-
-        if ($action !== 'verify') {
-            return;
+        $storedState = $this->sessionManager->getSessionData(SessionManager::SESSION_NAME_STATE, $request);
+        if (!is_string($storedState) || $storedState === '') {
+            return false;
         }
 
-        $requestToken = $event->getRequestToken();
-
-        if (!($requestToken instanceof RequestToken)) {
-            $event->setRequestToken(null);
-            return;
+        $state = $queryParameters['state'] ?? null;
+        if (is_string($state) && hash_equals($storedState, $state)) {
+            return true;
         }
 
-        // check time of request within 5 sec
-        /** @var DateTimeAspect $date */
-        $date = $this->context->getAspect('date');
-        $now = $date->getDateTime();
-        $interval = new DateInterval(sprintf('PT%dS', 5));
+        // Without a token the authentication services do not run, so the failed callback consumes the state here
+        $this->sessionManager->setAndSaveSessionData(SessionManager::SESSION_NAME_STATE, null, $request);
+        return false;
+    }
 
-        $moreThan5Seconds = $now > $requestToken->time->add($interval);
-        if ($moreThan5Seconds) {
-            $event->setRequestToken(null);
+    /**
+     * Credentials would reach the core password authentication if the provider cannot be used.
+     */
+    private function isFrontendAuthorizationStart(ServerRequestInterface $request): bool
+    {
+        $parsedBody = $request->getParsedBody();
+        if (is_array($parsedBody) && (!empty($parsedBody['user']) || !empty($parsedBody['pass']))) {
+            return false;
         }
+
+        $providerId = $request->getAttribute('oauth2.requestedProvider');
+        return is_string($providerId)
+            && $this->requestStates->isCurrentAction(RequestStates::ACTION_LOGIN_AUTHORIZE, $request)
+            && $this->oauth2ProviderManager->hasFrontendProvider($providerId, $request);
     }
 }
