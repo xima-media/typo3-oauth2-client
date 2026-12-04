@@ -11,7 +11,9 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use TYPO3\CMS\Core\Core\Environment;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
+use TYPO3\CMS\Core\Http\NormalizedParams;
 use TYPO3\CMS\Core\Http\ServerRequest;
 use TYPO3\CMS\Core\Http\Uri;
 use TYPO3\CMS\Core\Site\SiteFinder;
@@ -90,7 +92,7 @@ class ProviderCheckCommand extends Command
             $error = null;
             try {
                 $configuration = $this->oidcDiscovery->fetchConfiguration($provider->getIssuer());
-                $options = array_replace(OidcDiscovery::buildProviderOptions($configuration), $options);
+                $options = OidcDiscovery::buildProviderOptions($configuration, $options);
             } catch (DiscoveryException $exception) {
                 $error = $exception->getMessage();
                 $valid = false;
@@ -113,8 +115,7 @@ class ProviderCheckCommand extends Command
 
         $redirectUris = [];
         if ($provider->hasScope(Oauth2ProviderManager::SCOPE_BACKEND)) {
-            $redirectUris[] = ['Backend login', $this->withBaseUrl($this->callbackUriBuilder->buildBackendLoginUri($provider->getIdentifier()), $baseUrl)];
-            $redirectUris[] = ['Backend linking', $this->withBaseUrl($this->callbackUriBuilder->buildBackendLinkingUri($provider->getIdentifier()), $baseUrl)];
+            $redirectUris = $this->buildBackendRedirectUris($provider->getIdentifier(), $baseUrl);
         }
         if ($provider->hasScope(Oauth2ProviderManager::SCOPE_FRONTEND)) {
             foreach ($this->siteFinder->getAllSites() as $site) {
@@ -150,13 +151,42 @@ class ProviderCheckCommand extends Command
         return is_string($value) && $value !== '' ? $value : $default;
     }
 
-    private function withBaseUrl(string $uri, ?string $baseUrl): string
+    /**
+     * The backend URI builder needs a backend request for the entry point; the CLI has none.
+     *
+     * @return list<array{string, string}>
+     */
+    private function buildBackendRedirectUris(string $providerId, ?string $baseUrl): array
     {
-        $uri = new Uri($uri);
-        if ($baseUrl === null) {
-            return (string)$uri->withScheme('')->withHost('')->withPort(null);
+        $base = new Uri($baseUrl ?? 'http://localhost');
+        $serverParams = [
+            'HTTP_HOST' => $base->getAuthority(),
+            'HTTPS' => $base->getScheme() === 'https' ? 'on' : 'off',
+            'SCRIPT_NAME' => rtrim($base->getPath(), '/') . '/index.php',
+        ];
+        $previousRequest = $GLOBALS['TYPO3_REQUEST'] ?? null;
+        $GLOBALS['TYPO3_REQUEST'] = (new ServerRequest($base, 'GET', null, [], $serverParams))
+            ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE)
+            ->withAttribute('normalizedParams', new NormalizedParams(
+                $serverParams,
+                [],
+                Environment::getPublicPath() . '/index.php',
+                Environment::getPublicPath()
+            ));
+        try {
+            $uris = [
+                ['Backend login', $this->callbackUriBuilder->buildBackendLoginUri($providerId)],
+                ['Backend linking', $this->callbackUriBuilder->buildBackendLinkingUri($providerId)],
+            ];
+        } finally {
+            $GLOBALS['TYPO3_REQUEST'] = $previousRequest;
         }
-        $base = new Uri($baseUrl);
-        return (string)$uri->withScheme($base->getScheme())->withHost($base->getHost())->withPort($base->getPort());
+        if ($baseUrl !== null) {
+            return $uris;
+        }
+        return array_map(
+            static fn(array $row): array => [$row[0], (string)(new Uri($row[1]))->withScheme('')->withHost('')->withPort(null)],
+            $uris
+        );
     }
 }

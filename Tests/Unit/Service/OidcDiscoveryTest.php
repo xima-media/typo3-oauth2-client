@@ -49,19 +49,24 @@ final class OidcDiscoveryTest extends UnitTestCase
             'scopeSeparator' => ' ',
             'pkceMethod' => 'S256',
             'urlResourceOwnerDetails' => 'https://idp.example.org/userinfo',
-        ], $subject->getProviderOptions(self::ISSUER));
+            'clientId' => 'client',
+        ], OidcDiscovery::buildProviderOptions($subject->getConfiguration(self::ISSUER), ['clientId' => 'client']));
         self::assertSame([OidcDiscovery::buildDiscoveryUrl(self::ISSUER)], $this->requestedUrls);
     }
 
     #[Test]
-    public function aMissingUserInfoEndpointIsLeftToTheConfiguration(): void
+    public function aMissingUserInfoEndpointMustBeConfigured(): void
     {
         $document = self::document();
         unset($document['userinfo_endpoint']);
+        $configuration = $this->createSubject(json_encode($document, JSON_THROW_ON_ERROR))->getConfiguration(self::ISSUER);
 
-        $options = $this->createSubject(json_encode($document, JSON_THROW_ON_ERROR))->getProviderOptions(self::ISSUER);
+        $options = OidcDiscovery::buildProviderOptions($configuration, ['urlResourceOwnerDetails' => 'https://idp.example.org/me']);
+        self::assertSame('https://idp.example.org/me', $options['urlResourceOwnerDetails']);
 
-        self::assertArrayNotHasKey('urlResourceOwnerDetails', $options);
+        $this->expectException(DiscoveryException::class);
+        $this->expectExceptionCode(1796400005);
+        OidcDiscovery::buildProviderOptions($configuration, []);
     }
 
     #[Test]
@@ -98,6 +103,18 @@ final class OidcDiscoveryTest extends UnitTestCase
         unset($noTokenEndpoint['token_endpoint']);
         yield 'no token endpoint' => [json_encode($noTokenEndpoint, JSON_THROW_ON_ERROR), 1796400004];
 
+        $relativeEndpoint = self::document();
+        $relativeEndpoint['authorization_endpoint'] = '/authorize';
+        yield 'relative endpoint' => [json_encode($relativeEndpoint, JSON_THROW_ON_ERROR), 1796400004];
+
+        $otherScheme = self::document();
+        $otherScheme['token_endpoint'] = 'javascript:alert(1)';
+        yield 'endpoint without http scheme' => [json_encode($otherScheme, JSON_THROW_ON_ERROR), 1796400004];
+
+        $invalidUserInfo = self::document();
+        $invalidUserInfo['userinfo_endpoint'] = ['https://idp.example.org/userinfo'];
+        yield 'invalid user info endpoint' => [json_encode($invalidUserInfo, JSON_THROW_ON_ERROR), 1796400004];
+
         yield 'not JSON' => ['<html></html>', 1796400002];
         yield 'JSON but no object' => ['"issuer"', 1796400002];
         yield 'unreachable' => [null, 1796400001];
@@ -119,7 +136,7 @@ final class OidcDiscoveryTest extends UnitTestCase
     }
 
     /**
-     * @return array<string, string>
+     * @return array<string, mixed>
      */
     private static function document(): array
     {

@@ -28,6 +28,13 @@ final class Oauth2ProviderManagerTest extends UnitTestCase
         'none' => ['label' => 'None', 'scopes' => ['unknown']],
     ];
 
+    private const DISCOVERY_DOCUMENT = [
+        'issuer' => 'https://idp.example.org/',
+        'authorization_endpoint' => 'https://idp.example.org/authorize',
+        'token_endpoint' => 'https://idp.example.org/token',
+        'userinfo_endpoint' => 'https://idp.example.org/userinfo',
+    ];
+
     private const MANUAL_PROVIDER = [
         'label' => 'Mock',
         'options' => [
@@ -135,13 +142,7 @@ final class Oauth2ProviderManagerTest extends UnitTestCase
     public function issuerProvidersTakeEndpointsAndDefaultsFromDiscovery(): void
     {
         $oidcDiscovery = $this->createMock(OidcDiscovery::class);
-        $oidcDiscovery->expects(self::once())->method('getProviderOptions')->with('https://idp.example.org/')->willReturn(
-            OidcDiscovery::buildProviderOptions([
-                'authorization_endpoint' => 'https://idp.example.org/authorize',
-                'token_endpoint' => 'https://idp.example.org/token',
-                'userinfo_endpoint' => 'https://idp.example.org/userinfo',
-            ])
-        );
+        $oidcDiscovery->expects(self::once())->method('getConfiguration')->with('https://idp.example.org/')->willReturn(self::DISCOVERY_DOCUMENT);
         $subject = $this->createSubject(['providers' => ['oidc' => [
             'label' => 'OIDC',
             'issuer' => 'https://idp.example.org/',
@@ -163,11 +164,7 @@ final class Oauth2ProviderManagerTest extends UnitTestCase
     public function configuredOptionsOverrideTheDiscoveredOnes(): void
     {
         $oidcDiscovery = self::createStub(OidcDiscovery::class);
-        $oidcDiscovery->method('getProviderOptions')->willReturn(OidcDiscovery::buildProviderOptions([
-            'authorization_endpoint' => 'https://idp.example.org/authorize',
-            'token_endpoint' => 'https://idp.example.org/token',
-            'userinfo_endpoint' => 'https://idp.example.org/userinfo',
-        ]));
+        $oidcDiscovery->method('getConfiguration')->willReturn(self::DISCOVERY_DOCUMENT);
         $subject = $this->createSubject(['providers' => ['oidc' => [
             'label' => 'OIDC',
             'issuer' => 'https://idp.example.org/',
@@ -191,7 +188,7 @@ final class Oauth2ProviderManagerTest extends UnitTestCase
     public function providersWithoutIssuerNeverRunDiscovery(): void
     {
         $oidcDiscovery = $this->createMock(OidcDiscovery::class);
-        $oidcDiscovery->expects(self::never())->method('getProviderOptions');
+        $oidcDiscovery->expects(self::never())->method('getConfiguration');
 
         $this->createSubject(['providers' => ['mock' => self::MANUAL_PROVIDER]], $oidcDiscovery)->createProvider('mock');
     }

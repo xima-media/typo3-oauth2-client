@@ -85,9 +85,12 @@ Every key set in :confval:`options <provider-options>` wins over these values.
 
 The document is cached for a day in the cache ``oauth2_client`` (group
 ``system``). Its ``issuer`` must match the configured one; a missing or
-additional trailing slash is accepted. If the document cannot be loaded or the
-issuer does not match, the login is stopped and an error is logged. Check a
-provider with the :ref:`CLI command <configuration-check>`.
+additional trailing slash is accepted. Its endpoints must be absolute
+``http(s)`` URLs. Without a ``userinfo_endpoint`` in the document, set
+:confval:`options.urlResourceOwnerDetails <provider-options-urlresourceownerdetails>`.
+If the document cannot be loaded or fails these checks, the login is stopped
+and an error is logged. Check a provider with the
+:ref:`CLI command <configuration-check>`.
 
 Providers configured with endpoints, without ``issuer``, work as before.
 
@@ -109,7 +112,8 @@ HTTP requests
 
 Requests to the provider (discovery, token, user info) use the TYPO3 HTTP
 client, so the settings in :php:`$GLOBALS['TYPO3_CONF_VARS']['HTTP']` apply,
-for example ``proxy`` and ``verify``. A provider that sets
+for example ``proxy`` and ``verify``. Discovery always uses this client. For
+token and user info requests, a provider that sets
 :confval:`options.proxy <provider-options-proxy>`, ``options.timeout`` or the
 ``httpClient`` :confval:`collaborator <provider-collaborators>` keeps the
 client of league/oauth2-client instead.
@@ -318,7 +322,9 @@ endpoints and the PKCE method, loads the discovery document of an
 :confval:`issuer <provider-issuer>` provider (uncached) and checks its issuer,
 and lists the redirect URIs to register: backend login and linking, and the
 frontend URIs of every site language that enables the provider. The CLI does
-not know the backend host: pass ``--base-url`` for absolute backend URIs. The
+not know the backend host: pass ``--base-url`` (scheme, host and the path of
+the installation) for absolute backend URIs; the backend entry point
+(``$GLOBALS['TYPO3_CONF_VARS']['BE']['entryPoint']``) is applied. The
 exit code is ``1`` if a discovery document is unusable or the provider is not
 configured.
 

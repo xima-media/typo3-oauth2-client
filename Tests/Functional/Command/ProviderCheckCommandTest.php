@@ -106,6 +106,30 @@ final class ProviderCheckCommandTest extends AbstractFunctionalTestCase
     }
 
     #[Test]
+    public function backendRedirectUrisFollowTheBackendEntryPoint(): void
+    {
+        $GLOBALS['TYPO3_CONF_VARS']['BE']['entryPoint'] = '/admin';
+        $tester = new CommandTester($this->get(ProviderCheckCommand::class));
+
+        $tester->execute(['provider' => 'oidc', '--base-url' => 'https://cms.example.org/sub/']);
+
+        self::assertStringContainsString('https://cms.example.org/sub/admin/login?loginProvider=1616569531&oauth2-provider=oidc', $tester->getDisplay());
+        self::assertStringContainsString('https://cms.example.org/sub/admin/oauth2/callback/handle?oauth2-provider=oidc', $tester->getDisplay());
+    }
+
+    #[Test]
+    public function backendRedirectUrisWithoutBaseUrlArePaths(): void
+    {
+        $GLOBALS['TYPO3_CONF_VARS']['BE']['entryPoint'] = '/admin';
+        $tester = new CommandTester($this->get(ProviderCheckCommand::class));
+
+        $tester->execute(['provider' => 'oidc']);
+
+        self::assertStringContainsString(' /admin/login?loginProvider=1616569531&oauth2-provider=oidc', $tester->getDisplay());
+        self::assertStringContainsString('--base-url', $tester->getDisplay());
+    }
+
+    #[Test]
     public function aFrontendOnlyProviderHasNoBackendRedirectUris(): void
     {
         $tester = new CommandTester($this->get(ProviderCheckCommand::class));

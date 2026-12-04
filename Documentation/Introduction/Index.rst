@@ -77,6 +77,4 @@ What it does not do
    or write your own listener for the :ref:`lookup events <developer-events>`.
 *  **No ID token validation.** The user is read from the user info endpoint of
    the provider (``urlResourceOwnerDetails``).
-*  **No PKCE.** Do not set the ``pkceMethod`` option yet: the code verifier is
-   not kept between the redirect and the callback.
 *  **No single logout.** Logging out of TYPO3 does not log out of the provider.

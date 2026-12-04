@@ -75,7 +75,7 @@ class Oauth2ProviderManager
         $provider = $this->providerConfigurations[$providerId];
         $options = $provider->getOptions();
         if ($provider->getIssuer() !== '') {
-            $options = array_replace($this->oidcDiscovery->getProviderOptions($provider->getIssuer()), $options);
+            $options = OidcDiscovery::buildProviderOptions($this->oidcDiscovery->getConfiguration($provider->getIssuer()), $options);
         }
         if ($redirectUrl !== null) {
             $options['redirectUri'] = $redirectUrl;

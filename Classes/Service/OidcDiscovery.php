@@ -7,6 +7,7 @@ namespace Waldhacker\Oauth2Client\Service;
 use GuzzleHttp\Exception\GuzzleException;
 use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\CMS\Core\Http\RequestFactory;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
 use Waldhacker\Oauth2Client\Exception\DiscoveryException;
 
 /**
@@ -25,19 +26,12 @@ class OidcDiscovery
     /**
      * GenericProvider options derived from the discovery document; configured options take precedence.
      *
-     * @return array<string, mixed>
-     * @throws DiscoveryException
-     */
-    public function getProviderOptions(string $issuer): array
-    {
-        return self::buildProviderOptions($this->getConfiguration($issuer));
-    }
-
-    /**
      * @param array{authorization_endpoint: string, token_endpoint: string, userinfo_endpoint?: string} $configuration
-     * @return array<string, mixed>
+     * @param array<array-key, mixed> $configuredOptions
+     * @return array<array-key, mixed>
+     * @throws DiscoveryException if neither the document nor the configuration has a user info endpoint
      */
-    public static function buildProviderOptions(array $configuration): array
+    public static function buildProviderOptions(array $configuration, array $configuredOptions): array
     {
         $options = [
             'urlAuthorize' => $configuration['authorization_endpoint'],
@@ -49,6 +43,13 @@ class OidcDiscovery
         ];
         if (isset($configuration['userinfo_endpoint'])) {
             $options['urlResourceOwnerDetails'] = $configuration['userinfo_endpoint'];
+        }
+        $options = array_replace($options, $configuredOptions);
+        if (!is_string($options['urlResourceOwnerDetails'] ?? null) || $options['urlResourceOwnerDetails'] === '') {
+            throw new DiscoveryException(
+                'The discovery document has no userinfo_endpoint: set options.urlResourceOwnerDetails',
+                1796400005
+            );
         }
         return $options;
     }
@@ -100,13 +101,13 @@ class OidcDiscovery
                 1796400003
             );
         }
-        foreach (['authorization_endpoint', 'token_endpoint'] as $requiredKey) {
-            if (!is_string($configuration[$requiredKey] ?? null) || $configuration[$requiredKey] === '') {
-                throw new DiscoveryException(sprintf('%s has no %s', $url, $requiredKey), 1796400004);
+        foreach (['authorization_endpoint', 'token_endpoint', 'userinfo_endpoint'] as $key) {
+            if ($key === 'userinfo_endpoint' && !array_key_exists($key, $configuration)) {
+                continue;
             }
-        }
-        if (isset($configuration['userinfo_endpoint']) && !is_string($configuration['userinfo_endpoint'])) {
-            unset($configuration['userinfo_endpoint']);
+            if (!self::isHttpUrl($configuration[$key] ?? null)) {
+                throw new DiscoveryException(sprintf('%s has no valid %s', $url, $key), 1796400004);
+            }
         }
 
         /** @var array{issuer: string, authorization_endpoint: string, token_endpoint: string, userinfo_endpoint?: string}&array<string, mixed> $configuration */
@@ -116,6 +117,13 @@ class OidcDiscovery
     public static function buildDiscoveryUrl(string $issuer): string
     {
         return rtrim($issuer, '/') . '/.well-known/openid-configuration';
+    }
+
+    private static function isHttpUrl(mixed $value): bool
+    {
+        return is_string($value)
+            && GeneralUtility::isValidUrl($value)
+            && in_array(parse_url($value, PHP_URL_SCHEME), ['http', 'https'], true);
     }
 
     /**
