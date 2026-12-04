@@ -25,3 +25,4 @@ languages:
     flag: de
     fallbackType: strict
     enabled_oauth2_providers: mock
+    oauth2_callback_slug: login

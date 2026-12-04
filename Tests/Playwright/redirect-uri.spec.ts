@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { loginToBackend, startBackendOAuth2Login } from './helpers/backend';
+import { startFrontendOAuth2Login } from './helpers/frontend';
 import { mockLoginAndCatchCallback } from './helpers/mockLogin';
 
 /**
@@ -40,4 +41,15 @@ test.describe('Redirect URIs', () => {
         expect(redirectUri).toBe(`${baseURL}/typo3/oauth2/callback/handle`);
         expectCallbackOf(await mockLoginAndCatchCallback(popup, 'be-linker-second-identity'), redirectUri!);
     });
+
+    // The German site language uses its felogin page as callback slug
+    for (const [loginPath, callbackPath] of [['/login', '/_oauth2'], ['/de/login', '/de/login']] as const) {
+        test(`the frontend login on ${loginPath} sends ${callbackPath} without query`, async ({ page, baseURL }) => {
+            const authorization = await catchAuthorizationRequest(page, () => startFrontendOAuth2Login(page, loginPath, 'mock'));
+
+            const redirectUri = authorization.searchParams.get('redirect_uri');
+            expect(redirectUri).toBe(`${baseURL}${callbackPath}`);
+            expectCallbackOf(await mockLoginAndCatchCallback(page, 'fe-linked'), redirectUri!);
+        });
+    }
 });
