@@ -397,12 +397,6 @@ parameters:
 			path: ../Classes/Database/Query/Restriction/Oauth2FeUserProviderConfigurationRestriction.php
 
 		-
-			message: '#^Cannot cast mixed to string\.$#'
-			identifier: cast.string
-			count: 4
-			path: ../Classes/Events/Listener/GenerateRequestTokenListener.php
-
-		-
 			message: '#^Parameter \#1 \$string of function urldecode expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
