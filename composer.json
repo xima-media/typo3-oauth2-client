@@ -72,6 +72,9 @@
         "vendor-dir": "vendor"
     },
     "extra": {
+        "branch-alias": {
+            "dev-feature/v14": "5.0.x-dev"
+        },
         "composer-normalize": {
             "indent-size": 4,
             "indent-style": "space"

@@ -16,7 +16,7 @@
 > | 4.0.7 (security fix) | 12.4, 13.4 | `composer require "co-stack/typo3-oauth2-client:^4.0.7"` | `4.x-dev` |
 > | 5.0 release candidate | 13.4, 14.3 | `composer require "co-stack/typo3-oauth2-client:^5.0@RC"` | `dev-feature/v14` |
 >
-> If `4.0.7` or `5.0.0-rc.1` is not listed under [tags](https://github.com/xima-media/typo3-oauth2-client/tags) yet, require the branch from the last column instead, e.g. `composer require "co-stack/typo3-oauth2-client:4.x-dev"`. You don't need to change `minimum-stability`: `@RC` and the branch names allow the pre-release for this package only.
+> If `4.0.7` or `5.0.0-rc.1` is not listed under [tags](https://github.com/xima-media/typo3-oauth2-client/tags) yet, require the branch from the last column instead, e.g. `composer require "co-stack/typo3-oauth2-client:4.x-dev"`. `dev-feature/v14` is aliased to `5.0.x-dev`, so packages requiring `^5.0` (e.g. `xima/xima-oauth2-extended`) accept it without an inline alias. You don't need to change `minimum-stability`: `@RC` and the branch names allow the pre-release for this package only.
 >
 > Classic mode (TER) installations can't update until the handover is done. This notice will be removed then.
 
